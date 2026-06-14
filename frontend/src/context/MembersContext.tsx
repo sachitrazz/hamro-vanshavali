@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { people } from "../data/People";
 import { fetchMembers, saveMembers } from "../lib/api";
@@ -48,6 +48,13 @@ export function MembersProvider({ children }: { children: ReactNode }) {
   });
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+
+  // Always-current snapshot of members so async mutations never read a stale
+  // closure or rely on a setState updater having run synchronously.
+  const membersRef = useRef(membersState);
+  useEffect(() => {
+    membersRef.current = membersState;
+  }, [membersState]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,19 +155,17 @@ export function MembersProvider({ children }: { children: ReactNode }) {
   const saveMember = useCallback(
     async (memberData: Person) => {
       setIsSyncing(true);
-      
-      let next: Person[] = [];
-      setMembersState((current) => {
-        const index = current.findIndex((m) => m.id === memberData.id);
-        if (index >= 0) {
-          next = current.map((m) => (m.id === memberData.id ? memberData : m));
-        } else {
-          next = [...current, memberData];
-        }
-        return current;
-      });
 
-      const normalizedNext = next.map(normalizeMember);
+      const current = membersRef.current;
+      const exists = current.some((m) => m.id === memberData.id);
+      const next = (exists
+        ? current.map((m) => (m.id === memberData.id ? memberData : m))
+        : [...current, memberData]
+      ).map(normalizeMember);
+
+      // Apply optimistically so the UI reflects the change immediately.
+      setMembersState(next);
+      const normalizedNext = next;
       localStorage.setItem("hamro_members_cache", JSON.stringify(normalizedNext));
       localStorage.setItem("hamro_has_unsynced_changes", "true");
 
@@ -188,14 +193,13 @@ export function MembersProvider({ children }: { children: ReactNode }) {
   const deleteMembers = useCallback(
     async (memberIds: number[]) => {
       setIsSyncing(true);
-      
-      let next: Person[] = [];
-      setMembersState((current) => {
-        next = current.filter((m) => !memberIds.includes(m.id));
-        return current;
-      });
 
-      const normalizedNext = next.map(normalizeMember);
+      const idsToRemove = new Set(memberIds);
+      const next = membersRef.current.filter((m) => !idsToRemove.has(m.id)).map(normalizeMember);
+
+      // Apply optimistically so the UI reflects the change immediately.
+      setMembersState(next);
+      const normalizedNext = next;
       localStorage.setItem("hamro_members_cache", JSON.stringify(normalizedNext));
       localStorage.setItem("hamro_has_unsynced_changes", "true");
 
