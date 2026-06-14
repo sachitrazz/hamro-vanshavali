@@ -34,6 +34,16 @@ function normalizeMember(member: Person): Person {
   };
 }
 
+function safeParseMembers(raw: string): Person[] | null {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.map(normalizeMember);
+  } catch {
+    return null;
+  }
+}
+
 export function MembersProvider({ children }: { children: ReactNode }) {
   const [membersState, setMembersState] = useState<Person[]>(() => {
     const cached = localStorage.getItem("hamro_members_cache");
@@ -63,11 +73,15 @@ export function MembersProvider({ children }: { children: ReactNode }) {
     const hasUnsynced = localStorage.getItem("hamro_has_unsynced_changes") === "true";
     const cached = localStorage.getItem("hamro_members_cache");
 
-    if (hasUnsynced && cached) {
+    const localMembers = hasUnsynced && cached ? safeParseMembers(cached) : null;
+
+    // Never let an empty local cache overwrite the backend on startup. An empty
+    // unsynced cache almost always means corruption, not an intentional wipe, so
+    // we discard it and fetch the server copy instead of pushing [] over it.
+    if (localMembers && localMembers.length > 0) {
       try {
-        const localMembers = JSON.parse(cached).map(normalizeMember);
         setSyncError("Syncing local changes to backend...");
-        
+
         saveMembers(localMembers)
           .then((savedMembers) => {
             if (cancelled) return;
