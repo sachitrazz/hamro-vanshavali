@@ -1,1 +1,46 @@
 @import "tailwindcss";
+
+:root {
+  --theme-green: #4BB72D;
+  --theme-green-soft: rgba(75, 183, 45, 0.12);
+}
+
+body {
+  background: #effbee;
+}
+
+.select-arrow {
+  position: relative;
+}
+
+.select-arrow::after {
+  content: "";
+  position: absolute;
+  right: 1rem;
+  top: 50%;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-right: 2px solid #475569;
+  border-bottom: 2px solid #475569;
+  transform: translateY(-50%) rotate(45deg);
+  pointer-events: none;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.select-arrow:focus-within::after {
+  transform: translateY(-50%) rotate(-135deg);
+  border-color: #4BB72D;
+}
+
+.select-arrow select {
+  padding-right: 3rem;
+}
+
+.select-arrow option {
+  color: #0f172a;
+  background: #ffffff;
+}
+
+select::-ms-expand {
+  display: none;
+}

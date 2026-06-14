@@ -5,6 +5,7 @@ export const people: Person[] = [
     id: 1,
 
     fullName: "Dhan Bahadur Thapa",
+     gender: "Male",
 
     generationLevel: 1,
 
@@ -31,6 +32,7 @@ export const people: Person[] = [
     fatherId: 1,
 
     fullName: "Hari Kumar Thapa",
+     gender: "Male",
 
     generationLevel: 2,
 
@@ -55,6 +57,7 @@ export const people: Person[] = [
     fatherId: 2,
 
     fullName: "Ram Kumar Thapa",
+     gender: "Male",
 
     generationLevel: 3,
 
@@ -81,6 +84,7 @@ export const people: Person[] = [
     fatherId: 2,
 
     fullName: "Sita Kumari Thapa",
+     gender: "Female",
 
     generationLevel: 3,
 

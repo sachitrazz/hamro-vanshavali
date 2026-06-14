@@ -1,14 +1,14 @@
-import type { Family } from "../types/Family";
+import type { Family } from "../types/family";
 
 export const family: Family = {
   id: 1,
 
-  familyName: "Thapa",
+  familyName: "FamilyName",
 
-  subdomain: "thapa",
+  subdomain: "familyname",
 
   description:
-    "Preserving the lineage, history, and heritage of the Thapa family.",
+    "Preserving the lineage, history, and heritage of the family.",
 
   totalGenerations: 3,
 
