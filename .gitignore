@@ -141,3 +141,13 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Runtime data (JSON DB + uploaded photos)
+backend/data/
+backend/uploads/
+
+# Build output
+dist/
+
+# Local tooling
+.claude/
