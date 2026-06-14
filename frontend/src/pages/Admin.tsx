@@ -1554,7 +1554,7 @@ function UserRow({ user, isSelf, onChanged }: { user: AuthUser; isSelf: boolean;
         <div className="flex flex-col items-end gap-2">
           <div className="flex gap-2">
             <button type="button" onClick={() => setShowPw((v) => !v)} disabled={busy} className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-800 disabled:opacity-50">
-              Set password
+              Change password
             </button>
             <button
               type="button"
