@@ -1,16 +1,23 @@
-import { type FormEvent, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import {
+  ArrowRight,
+  Crown,
   Download,
   GitBranch,
+  Heart,
   Home,
+  KeyRound,
+  Layers,
   LayoutDashboard,
   Menu,
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Trash2,
   Upload,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -21,8 +28,19 @@ import { family as defaultFamily } from "../data/FamilyData";
 import countries from "../data/countries";
 import { nepalDistricts, nepalLocalLevels } from "../data/nepal";
 import { useAuth } from "../context/AuthContext";
-import { saveFamily, uploadPhoto, resolvePhotoUrl } from "../lib/api";
+import {
+  saveFamily,
+  uploadPhoto,
+  resolvePhotoUrl,
+  fetchUsers,
+  createUser,
+  updateUser,
+  deleteUser,
+  changePassword,
+  type AuthUser,
+} from "../lib/api";
 import { familyArchiveName, readStoredFamily } from "../lib/family";
+import { buildFamilyIndex, getDescendantCount } from "../lib/relationships";
 
 type FatherOption = { value: number; label: string };
 type ImportRow = {
@@ -67,17 +85,19 @@ const selectStyles: StylesConfig<FatherOption, false> = {
 };
 
 const navItems = [
-  { label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard },
-  { label: "Members", to: "/admin/members", icon: Users },
-  { label: "Branches", to: "/admin/branches", icon: GitBranch },
-  { label: "Settings", to: "/admin/settings", icon: Settings },
+  { label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard, adminOnly: false },
+  { label: "Members", to: "/admin/members", icon: Users, adminOnly: false },
+  { label: "Branches", to: "/admin/branches", icon: GitBranch, adminOnly: true },
+  { label: "Users & Access", to: "/admin/users", icon: ShieldCheck, adminOnly: true },
+  { label: "Settings", to: "/admin/settings", icon: Settings, adminOnly: true },
 ];
 
 function Admin() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { logout } = useAuth();
+  const { logout, user, isAdmin } = useAuth();
   const { isSyncing, syncError } = useMembers();
   const family = readStoredFamily();
+  const visibleNav = navItems.filter((item) => isAdmin || !item.adminOnly);
 
   return (
     <div className="min-h-screen bg-[#f6f1e8] text-stone-950">
@@ -104,7 +124,7 @@ function Admin() {
             </div>
 
             <nav className="flex-1 space-y-1 px-4 py-5">
-              {navItems.map((item) => {
+              {visibleNav.map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink
@@ -165,6 +185,12 @@ function Admin() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {user && (
+                  <div className="mr-1 hidden text-right sm:block">
+                    <p className="text-sm font-semibold leading-tight text-stone-900">{user.username}</p>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6e7f47]">{user.role}</p>
+                  </div>
+                )}
                 <Link
                   to="/admin/members/new"
                   className="inline-flex items-center gap-2 rounded-lg bg-[#4B7A27] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#3d651f]"
@@ -192,8 +218,9 @@ function Admin() {
               <Route path="members/:id/edit" element={<MemberForm />} />
               <Route path="import" element={<ImportMembers />} />
               <Route path="exports" element={<ExportData />} />
-              <Route path="branches" element={<Branches />} />
-              <Route path="settings" element={<SettingsPage />} />
+              <Route path="branches" element={<AdminOnly><Branches /></AdminOnly>} />
+              <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
+              <Route path="settings" element={<AdminOnly><SettingsPage /></AdminOnly>} />
               <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
             </Routes>
           </main>
@@ -225,35 +252,205 @@ function PageTitle({
 
 function AdminDashboard() {
   const { members } = useMembers();
+  const family = readStoredFamily();
+  const index = useMemo(() => buildFamilyIndex(members), [members]);
+
   const rootFather = members.find((member) => member.fatherId == null);
   const deceased = members.filter((member) => member.isDeceased).length;
+  const living = members.length - deceased;
+  const males = members.filter((member) => member.gender === "Male").length;
+  const females = members.length - males;
   const generations = Math.max(0, ...members.map((member) => member.generationLevel));
+  const branchCount = members.filter((member) => members.some((child) => child.fatherId === member.id)).length;
+  const recent = [...members].sort((a, b) => b.id - a.id).slice(0, 5);
+  const total = Math.max(1, members.length);
+  const founderDescendants = rootFather ? getDescendantCount(index, rootFather) : 0;
+
+  const stats = [
+    { label: "Total Members", value: members.length, icon: Users },
+    { label: "Generations", value: generations, icon: Layers },
+    { label: "Family Branches", value: branchCount, icon: GitBranch },
+    { label: "Living Records", value: living, icon: Heart },
+  ];
 
   return (
     <>
-      <PageTitle eyebrow="Overview" title="Dashboard">
-        <Link to="/admin/members/new" className="inline-flex items-center gap-2 rounded-lg bg-[#4B7A27] px-4 py-3 text-sm font-semibold text-white">
-          <Plus size={17} />
-          Add Member
-        </Link>
-      </PageTitle>
-      <div className="grid gap-4 md:grid-cols-3">
-        {[
-          ["Members", members.length],
-          ["Generations", generations],
-          ["Living Records", members.length - deceased],
-        ].map(([label, value]) => (
-          <div key={label} className={`${cardClass} p-6`}>
-            <p className="text-sm font-medium text-stone-500">{label}</p>
-            <p className="mt-3 font-serif text-4xl font-semibold">{value}</p>
+      {/* Hero */}
+      <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
+        <div className="bg-[linear-gradient(135deg,#fffaf0_0%,#edf6e7_48%,#e8f0fb_100%)] px-6 py-7 sm:px-8">
+          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">Overview</p>
+          <h1 className="mt-2 font-serif text-4xl font-semibold text-stone-950 sm:text-5xl">{familyArchiveName(family)}</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-600">
+            {family?.description || "A living archive of family records, branches, portraits, and stories."}
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Link
+              to="/admin/members"
+              className="inline-flex items-center gap-2 rounded-lg border border-stone-300 bg-white/90 px-4 py-2.5 text-sm font-semibold text-stone-800 transition hover:bg-white"
+            >
+              <Users size={16} />
+              Manage Members
+            </Link>
+            <Link
+              to="/tree"
+              className="inline-flex items-center gap-2 rounded-lg border border-stone-300 bg-white/90 px-4 py-2.5 text-sm font-semibold text-stone-800 transition hover:bg-white"
+            >
+              <GitBranch size={16} />
+              View Family Tree
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Stat tiles */}
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.map(({ label, value, icon: Icon }) => (
+          <div key={label} className={`${cardClass} p-5`}>
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#cfddbc] bg-[#eef6e7] text-[#4B7A27]">
+              <Icon size={18} />
+            </span>
+            <p className="mt-4 font-serif text-4xl font-semibold text-stone-950">{value}</p>
+            <p className="mt-1 text-sm font-medium text-stone-500">{label}</p>
           </div>
         ))}
       </div>
-      <div className={`${cardClass} mt-6 p-6`}>
-        <p className="font-serif text-2xl font-semibold">Root Father</p>
-        <p className="mt-3 text-stone-600">{rootFather ? rootFather.fullName : "No root father has been defined yet."}</p>
+
+      {/* Founder spotlight + composition */}
+      <div className="mt-5 grid gap-5 lg:grid-cols-[1.15fr_1fr]">
+        <div className={`${cardClass} overflow-hidden`}>
+          <div className="h-1.5 bg-[linear-gradient(90deg,#4B7A27,#d6a14a,#6f8fb8)]" />
+          <div className="p-6">
+            <div className="flex items-center gap-2 text-[#9a7b3f]">
+              <Crown size={16} />
+              <p className="text-xs font-semibold uppercase tracking-[0.24em]">Root Father</p>
+            </div>
+            {rootFather ? (
+              <>
+                <div className="mt-4 flex items-center gap-4">
+                  <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-stone-200 bg-[linear-gradient(135deg,#eaf4df,#f8efe1)]">
+                    {rootFather.photo ? (
+                      <img src={resolvePhotoUrl(rootFather.photo)} alt={rootFather.fullName} className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center font-serif text-3xl font-semibold text-[#4B7A27]">
+                        {rootFather.fullName.charAt(0)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-serif text-2xl font-semibold text-stone-950">{rootFather.fullName}</p>
+                    <p className="mt-1 text-sm text-stone-500">{rootFather.profession || "Founder of the lineage"}</p>
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+                      <span className="rounded-full border border-stone-200 bg-[#fbf8f1] px-3 py-1 text-stone-700">{founderDescendants} descendants</span>
+                      <span className="rounded-full border border-stone-200 bg-[#fbf8f1] px-3 py-1 text-stone-700">{generations} generations</span>
+                    </div>
+                  </div>
+                </div>
+                <Link
+                  to={`/member/${rootFather.id}`}
+                  className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#35571e] hover:underline"
+                >
+                  View profile
+                  <ArrowRight size={15} />
+                </Link>
+              </>
+            ) : (
+              <p className="mt-4 text-stone-600">No root father has been defined yet.</p>
+            )}
+          </div>
+        </div>
+
+        <div className={`${cardClass} p-6`}>
+          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">Composition</p>
+          <div className="mt-5 space-y-5">
+            <Breakdown
+              label="Gender"
+              total={total}
+              left={{ name: "Male", value: males, color: "#4B7A27" }}
+              right={{ name: "Female", value: females, color: "#6f8fb8" }}
+            />
+            <Breakdown
+              label="Status"
+              total={total}
+              left={{ name: "Living", value: living, color: "#4B7A27" }}
+              right={{ name: "Deceased", value: deceased, color: "#a8a29e" }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Recently added */}
+      <div className={`${cardClass} mt-5`}>
+        <div className="flex items-center justify-between border-b border-stone-200 px-6 py-4">
+          <p className="font-serif text-xl font-semibold text-stone-950">Recently Added</p>
+          <Link to="/admin/members" className="text-sm font-semibold text-[#35571e] hover:underline">
+            View all
+          </Link>
+        </div>
+        {recent.length > 0 ? (
+          <ul className="divide-y divide-stone-100">
+            {recent.map((member) => (
+              <li key={member.id}>
+                <Link to={`/admin/members/${member.id}/edit`} className="flex items-center gap-4 px-6 py-3.5 transition hover:bg-[#fbf8f1]">
+                  <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-stone-200 bg-[linear-gradient(135deg,#eaf4df,#f8efe1)]">
+                    {member.photo ? (
+                      <img src={resolvePhotoUrl(member.photo)} alt={member.fullName} className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center font-serif text-lg font-semibold text-[#4B7A27]">
+                        {member.fullName.charAt(0)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-stone-950">{member.fullName}</p>
+                    <p className="text-xs text-stone-500">{member.profession || (member.fatherId == null ? "Root Father" : "Member")}</p>
+                  </div>
+                  <span className="rounded-full border border-stone-200 bg-[#fbf8f1] px-3 py-1 text-xs font-semibold text-stone-600">
+                    Gen {member.generationLevel}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-6 py-8 text-center text-sm text-stone-500">No members yet.</p>
+        )}
       </div>
     </>
+  );
+}
+
+function Breakdown({
+  label,
+  total,
+  left,
+  right,
+}: {
+  label: string;
+  total: number;
+  left: { name: string; value: number; color: string };
+  right: { name: string; value: number; color: string };
+}) {
+  return (
+    <div>
+      <div className="flex items-center justify-between text-sm">
+        <span className="font-semibold text-stone-700">{label}</span>
+        <span className="text-stone-500">{left.value + right.value} total</span>
+      </div>
+      <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-stone-100">
+        <div style={{ width: `${(left.value / total) * 100}%`, backgroundColor: left.color }} />
+        <div style={{ width: `${(right.value / total) * 100}%`, backgroundColor: right.color }} />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-stone-600">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: left.color }} />
+          {left.name} · {left.value}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: right.color }} />
+          {right.name} · {right.value}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -587,10 +784,6 @@ function MemberForm() {
       alert("Please enter the country name.");
       return;
     }
-    if (maritalStatus !== "Single" && !spouseName.trim()) {
-      alert("Please enter a spouse name for married, divorced, or widowed members.");
-      return;
-    }
     if (dob && new Date(dob) > new Date()) {
       alert("Date of birth cannot be in the future.");
       return;
@@ -893,7 +1086,7 @@ function MemberForm() {
                 <option value="Widowed">Widowed</option>
               </select>
             </Field>
-            <Field label="Spouse Name" required={maritalStatus !== "Single"}>
+            <Field label="Spouse Name">
               <input value={spouseName} onChange={(event) => setSpouseName(event.target.value)} className={inputClass} disabled={saving || uploading} />
             </Field>
             <Field label="Notes" className="md:col-span-2">
@@ -1142,6 +1335,320 @@ function Branches() {
   );
 }
 
+function AdminOnly({ children }: { children: React.ReactNode }) {
+  const { isAdmin, isAuthReady } = useAuth();
+  if (!isAuthReady) return null;
+  if (!isAdmin) return <Navigate to="/admin/members" replace />;
+  return <>{children}</>;
+}
+
+function UsersPage() {
+  const { user: currentUser } = useAuth();
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [form, setForm] = useState({ username: "", email: "", password: "", role: "editor" as "admin" | "editor" });
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetchUsers()
+      .then((list) => {
+        if (!cancelled) {
+          setUsers(list);
+          setLoadError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : "Failed to load users.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  const reload = () => setRefreshKey((key) => key + 1);
+
+  async function handleCreate(event: FormEvent) {
+    event.preventDefault();
+    if (!form.username.trim()) {
+      alert("Username is required.");
+      return;
+    }
+    if (form.password.length < 6) {
+      alert("Password must be at least 6 characters.");
+      return;
+    }
+    setCreating(true);
+    try {
+      await createUser({
+        username: form.username.trim(),
+        email: form.email.trim(),
+        password: form.password,
+        role: form.role,
+      });
+      setForm({ username: "", email: "", password: "", role: "editor" });
+      reload();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to create user.");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <>
+      <PageTitle eyebrow="Access" title="Users & Access" />
+
+      <div className={`${cardClass} p-5`}>
+        <div className="flex items-center gap-2">
+          <UserPlus size={18} className="text-[#4B7A27]" />
+          <p className="font-serif text-xl font-semibold">Add a user</p>
+        </div>
+        <form onSubmit={handleCreate} className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <Field label="Username" required>
+            <input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} className={inputClass} disabled={creating} />
+          </Field>
+          <Field label="Email">
+            <input
+              type="email"
+              value={form.email}
+              onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+              className={inputClass}
+              disabled={creating}
+              placeholder="for password resets"
+            />
+          </Field>
+          <Field label="Password" required>
+            <input
+              type="password"
+              value={form.password}
+              onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+              className={inputClass}
+              disabled={creating}
+              placeholder="min 6 characters"
+            />
+          </Field>
+          <Field label="Role">
+            <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as "admin" | "editor" }))} className={selectClass} disabled={creating}>
+              <option value="editor">Editor</option>
+              <option value="admin">Admin</option>
+            </select>
+          </Field>
+          <div className="md:col-span-2 lg:col-span-4">
+            <button type="submit" disabled={creating} className="rounded-lg bg-[#4B7A27] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
+              {creating ? "Creating..." : "Create user"}
+            </button>
+          </div>
+        </form>
+        <p className="mt-3 text-xs text-stone-500">Editors can manage members. Admins can also manage users, branches, and settings.</p>
+      </div>
+
+      <div className={`${cardClass} mt-5 overflow-hidden`}>
+        <div className="border-b border-stone-200 px-5 py-4">
+          <p className="font-serif text-xl font-semibold">All users</p>
+        </div>
+        {loading ? (
+          <p className="px-5 py-8 text-center text-sm text-stone-500">Loading users...</p>
+        ) : loadError ? (
+          <p className="px-5 py-8 text-center text-sm text-red-700">{loadError}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left">
+              <thead className="bg-[#fbf8f1] text-xs uppercase tracking-[0.16em] text-stone-500">
+                <tr>
+                  <th className="px-5 py-4">User</th>
+                  <th className="px-5 py-4">Role</th>
+                  <th className="px-5 py-4">Added</th>
+                  <th className="px-5 py-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-200 text-sm">
+                {users.map((item) => (
+                  <UserRow key={item.id} user={item} isSelf={currentUser?.id === item.id} onChanged={reload} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function UserRow({ user, isSelf, onChanged }: { user: AuthUser; isSelf: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [showPw, setShowPw] = useState(false);
+  const [pw, setPw] = useState("");
+
+  async function changeRole(role: "admin" | "editor") {
+    setBusy(true);
+    try {
+      await updateUser(user.id, { role });
+      onChanged();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to update role.");
+      setBusy(false);
+    }
+  }
+
+  async function savePassword() {
+    if (pw.length < 6) {
+      alert("Password must be at least 6 characters.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await updateUser(user.id, { password: pw });
+      setPw("");
+      setShowPw(false);
+      alert(`Password updated for ${user.username}.`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to update password.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(`Delete ${user.username}? This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      await deleteUser(user.id);
+      onChanged();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to delete user.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <tr className="bg-white align-top">
+      <td className="px-5 py-4">
+        <div className="font-semibold text-stone-950">
+          {user.username}
+          {isSelf && <span className="ml-2 text-xs font-normal text-stone-400">(you)</span>}
+        </div>
+        <div className="mt-1 text-stone-500">{user.email || "No email"}</div>
+      </td>
+      <td className="px-5 py-4">
+        <select
+          value={user.role}
+          disabled={busy || isSelf}
+          onChange={(e) => changeRole(e.target.value as "admin" | "editor")}
+          className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm disabled:opacity-60"
+          title={isSelf ? "You cannot change your own role" : undefined}
+        >
+          <option value="editor">Editor</option>
+          <option value="admin">Admin</option>
+        </select>
+      </td>
+      <td className="px-5 py-4 text-stone-600">{user.createdAt ? new Date(user.createdAt).toLocaleDateString() : "—"}</td>
+      <td className="px-5 py-4">
+        <div className="flex flex-col items-end gap-2">
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setShowPw((v) => !v)} disabled={busy} className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-800 disabled:opacity-50">
+              Set password
+            </button>
+            <button
+              type="button"
+              onClick={remove}
+              disabled={busy || isSelf}
+              title={isSelf ? "You cannot delete your own account" : undefined}
+              className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
+            >
+              Delete
+            </button>
+          </div>
+          {showPw && (
+            <div className="flex gap-2">
+              <input
+                type="password"
+                value={pw}
+                onChange={(e) => setPw(e.target.value)}
+                placeholder="New password"
+                className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              />
+              <button type="button" onClick={savePassword} disabled={busy} className="rounded-lg bg-[#4B7A27] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                Save
+              </button>
+            </div>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function ChangePasswordCard() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!current) {
+      alert("Please enter your current password.");
+      return;
+    }
+    if (next.length < 6) {
+      alert("New password must be at least 6 characters.");
+      return;
+    }
+    if (next !== confirm) {
+      alert("New passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await changePassword(current, next);
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      alert("Password updated.");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to update password.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={`${cardClass} mt-5 p-6`}>
+      <div className="flex items-center gap-2">
+        <KeyRound size={18} className="text-[#4B7A27]" />
+        <p className="font-serif text-2xl font-semibold">Change your password</p>
+      </div>
+      <form onSubmit={submit} className="mt-4 grid gap-4 md:grid-cols-3">
+        <Field label="Current password" required>
+          <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className={inputClass} disabled={busy} autoComplete="current-password" />
+        </Field>
+        <Field label="New password" required>
+          <input type="password" value={next} onChange={(e) => setNext(e.target.value)} className={inputClass} disabled={busy} autoComplete="new-password" />
+        </Field>
+        <Field label="Confirm new" required>
+          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={inputClass} disabled={busy} autoComplete="new-password" />
+        </Field>
+        <div className="flex flex-wrap items-center gap-4 md:col-span-3">
+          <button type="submit" disabled={busy} className="rounded-lg bg-[#4B7A27] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
+            {busy ? "Updating..." : "Update password"}
+          </button>
+          <Link to="/admin/forgot-password" className="text-sm font-semibold text-[#35571e] hover:underline">
+            Forgot your current password?
+          </Link>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function SettingsPage() {
   const savedFamilyRaw = typeof window !== "undefined" ? localStorage.getItem("hamro_family_data") : null;
   const savedFamily = savedFamilyRaw ? JSON.parse(savedFamilyRaw) : readStoredFamily();
@@ -1193,6 +1700,24 @@ function SettingsPage() {
           </button>
         </div>
       </div>
+
+      <ChangePasswordCard />
+
+      <Link
+        to="/admin/users"
+        className={`${cardClass} mt-5 flex items-center justify-between p-6 transition hover:border-[#b9cda2]`}
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#cfddbc] bg-[#eef6e7] text-[#4B7A27]">
+            <ShieldCheck size={20} />
+          </span>
+          <div>
+            <p className="font-serif text-xl font-semibold text-stone-950">Users &amp; Access</p>
+            <p className="text-sm text-stone-500">Create editors and admins, set roles, and reset passwords.</p>
+          </div>
+        </div>
+        <ArrowRight size={18} className="text-stone-400" />
+      </Link>
     </>
   );
 }

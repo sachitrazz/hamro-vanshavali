@@ -71,9 +71,14 @@ function AdminLogin() {
               {submitting ? "Signing in..." : "Sign in"}
             </button>
           </form>
-          <Link to="/" className="mt-4 inline-flex text-sm font-semibold text-stone-600 hover:text-stone-950">
-            Return to archive
-          </Link>
+          <div className="mt-4 flex items-center justify-between">
+            <Link to="/" className="inline-flex text-sm font-semibold text-stone-600 hover:text-stone-950">
+              Return to archive
+            </Link>
+            <Link to="/admin/forgot-password" className="inline-flex text-sm font-semibold text-[#35571e] hover:underline">
+              Forgot password?
+            </Link>
+          </div>
         </section>
       </main>
     </div>

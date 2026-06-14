@@ -6,6 +6,8 @@ import Tree from "./pages/Tree";
 import MemberProfile from "./pages/MemberProfile";
 import Admin from "./pages/Admin";
 import AdminLogin from "./pages/AdminLogin";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
 
@@ -25,6 +27,8 @@ function App() {
           <Route path="/lineage" element={<Lineage />} />
 
           <Route path="/admin/login" element={<AdminLogin />} />
+          <Route path="/admin/forgot-password" element={<ForgotPassword />} />
+          <Route path="/admin/reset-password" element={<ResetPassword />} />
           <Route path="/admin/*" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
 
         </Routes>
