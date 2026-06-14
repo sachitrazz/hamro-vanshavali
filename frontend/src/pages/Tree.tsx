@@ -9,6 +9,7 @@ import "reactflow/dist/style.css";
 import Navbar from "../components/Navbar";
 import { useMembers } from "../context/MembersContext";
 import { resolvePhotoUrl } from "../lib/api";
+import { buildFamilyIndex, getDescendantCount, getFounderRelationship } from "../lib/relationships";
 
 const dagreGraph = new dagre.graphlib.Graph();
 dagreGraph.setDefaultEdgeLabel(() => ({}));
@@ -140,7 +141,18 @@ function Tree() {
   );
 
   const layoutedNodes = useMemo(() => getLayoutedElements(nodes, edges), [nodes, edges]);
+
+  // Reuse the relationship engine for the selected-record panel.
+  const familyIndex = useMemo(() => buildFamilyIndex(members), [members]);
   const selectedMember = selectedMemberId ? members.find((member) => member.id === selectedMemberId) : null;
+  const selectedInsights = useMemo(() => {
+    if (!selectedMember) return null;
+    return {
+      founderLabel:
+        selectedMember.fatherId == null ? "Founder" : getFounderRelationship(familyIndex, selectedMember).label,
+      descendants: getDescendantCount(familyIndex, selectedMember),
+    };
+  }, [familyIndex, selectedMember]);
 
   const onInit = useCallback((instance: any) => {
     instance.fitView({ padding: 0.12 });
@@ -268,10 +280,12 @@ function Tree() {
                   </div>
                 </div>
                 <div className="mt-5 space-y-3 text-sm text-stone-700">
+                  <Info label="Lineage position" value={selectedInsights?.founderLabel ?? "—"} />
                   <Info label="Profession" value={selectedMember.profession || "Not recorded"} />
                   <Info label="Status" value={selectedMember.isDeceased ? "Deceased" : "Alive"} />
                   <Info label="District" value={selectedMember.address?.district || "Not recorded"} />
                   <Info label="Children" value={String(childCounts.get(selectedMember.id) ?? 0)} />
+                  <Info label="Descendants" value={String(selectedInsights?.descendants ?? 0)} />
                 </div>
                 <Link
                   to={`/member/${selectedMember.id}`}
