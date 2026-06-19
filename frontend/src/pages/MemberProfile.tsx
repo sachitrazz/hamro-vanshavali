@@ -8,15 +8,32 @@ function MemberProfile() {
   const { id } = useParams();
 
   const person = people.find(
-    (p) => p.id === Number(id)
+    (p) => p.id === id
   );
 
   const father = people.find(
     (p) => p.id === person?.fatherId
   );
+  const mother = people.find(
+    (p) => p.id === person?.motherId
+  );
+  const spouse = people.find(
+    (p) => p.id === person?.spouseId
+  );
   const children = people.filter(
-  (p) => p.fatherId === person?.id
+  (p) =>
+    p.fatherId === person?.id ||
+    p.motherId === person?.id
 );
+  const treeTarget =
+    person?.treeRole === "lineage"
+      ? person
+      : spouse?.treeRole === "lineage"
+        ? spouse
+        : null;
+  const treeLink = treeTarget
+    ? `/tree?personId=${treeTarget.id}`
+    : "/tree";
 
   if (!person) {
     return (
@@ -39,11 +56,32 @@ function MemberProfile() {
 
         <div className="bg-white rounded-3xl shadow-sm p-10">
 
-          <h1 className="text-5xl font-bold mb-8">
-            {person.fullName}
-          </h1>
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+            <img
+              src={person.photo}
+              alt={person.fullName}
+              className="h-28 w-28 rounded-3xl border border-gray-200 bg-gray-50 object-cover"
+            />
 
-          <div className="space-y-4 text-lg">
+            <div>
+              <p className="mb-2 font-semibold text-emerald-700">
+                {person.id} - {person.branch}
+              </p>
+
+              <h1 className="text-5xl font-bold">
+                {person.fullName}
+              </h1>
+
+              <Link
+                to={treeLink}
+                className="mt-5 inline-flex rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-black text-white transition hover:bg-emerald-800"
+              >
+                View In Tree
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-8 space-y-4 text-lg">
 
             <p>
               <span className="font-semibold">
@@ -54,9 +92,16 @@ function MemberProfile() {
 
             <p>
               <span className="font-semibold">
+                Education:
+              </span>{" "}
+              {person.education}
+            </p>
+
+            <p>
+              <span className="font-semibold">
                 Generation:
               </span>{" "}
-              {person.generationLevel}
+              {person.generation}
             </p>
 
  <p className="flex items-center gap-2">
@@ -90,25 +135,94 @@ function MemberProfile() {
 
 </p>
 
+<p className="flex items-center gap-2">
+
+  <span className="font-semibold">
+    Mother:
+  </span>
+
+  {mother ? (
+    <Link
+      to={`/member/${mother.id}`}
+      className="
+        bg-gray-100
+        px-3
+        py-1
+        rounded-full
+        text-gray-800
+        hover:bg-gray-300
+        hover:scale-105
+        transition
+        cursor-pointer
+        border
+        border-gray-300
+      "
+    >
+      {mother.fullName}
+    </Link>
+  ) : (
+    "Unknown"
+  )}
+
+</p>
+
+<p className="flex items-center gap-2">
+
+  <span className="font-semibold">
+    Spouse:
+  </span>
+
+  {spouse ? (
+    <Link
+      to={`/member/${spouse.id}`}
+      className="
+        bg-gray-100
+        px-3
+        py-1
+        rounded-full
+        text-gray-800
+        hover:bg-gray-300
+        hover:scale-105
+        transition
+        cursor-pointer
+        border
+        border-gray-300
+      "
+    >
+      {spouse.fullName}
+    </Link>
+  ) : (
+    "Not recorded"
+  )}
+
+</p>
+
+            <p>
+              <span className="font-semibold">
+                Province:
+              </span>{" "}
+              {person.province}
+            </p>
+
             <p>
               <span className="font-semibold">
                 District:
               </span>{" "}
-              {person.address.district}
+              {person.district}
             </p>
 
             <p>
               <span className="font-semibold">
                 Municipality:
               </span>{" "}
-              {person.address.municipality}
+              {person.municipality}
             </p>
 
             <p>
               <span className="font-semibold">
                 Ward:
               </span>{" "}
-              {person.address.ward}
+              {person.ward}
             </p>
 
             <p>
@@ -122,9 +236,9 @@ function MemberProfile() {
               <span className="font-semibold">
                 Status:
               </span>{" "}
-              {person.isDeceased
-                ? "Deceased"
-                : "Alive"}
+              {person.isAlive
+                ? "Alive"
+                : "Deceased"}
             </p>
             <div className="mt-10">
 

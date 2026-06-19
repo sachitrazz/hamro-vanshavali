@@ -1,43 +1,7 @@
-import { Link } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { homeFor, useAuth } from "../auth/AuthContext";
 
-import { family } from "../data/FamilyData";
-
-function Navbar() {
-  return (
-    <nav className="bg-white border-b border-gray-200 shadow-sm">
-      <div className="max-w-7xl mx-auto px-8 py-4 flex items-center justify-between">
-
-        <h1 className="text-2xl font-bold text-gray-900">
-          {family.familyName} Vanshawali
-        </h1>
-
-        <div className="flex gap-6 text-gray-700 font-medium">
-
-          <Link
-            to="/"
-            className="hover:text-black transition"
-          >
-            Home
-          </Link>
-
-          <Link
-            to="/members"
-            className="hover:text-black transition"
-          >
-            Members
-          </Link>
-
-          <Link
-            to="/tree"
-            className="hover:text-black transition"
-          >
-            Tree
-          </Link>
-
-        </div>
-      </div>
-    </nav>
-  );
-}
-
-export default Navbar;
+export default function Navbar(){const {user,logout}=useAuth();const navigate=useNavigate();if(!user)return null;
+ const links=user.role==="User"?[["/dashboard","Dashboard"],["/members","Members"],["/tree","My Tree"]]:[[homeFor(user.role),"Dashboard"],["/admin/panghaits","Panghaits"],["/members","Members"],["/tree","Tree"]];
+ const signOut=()=>{logout();navigate("/login",{replace:true});};
+ return <nav className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between gap-5 px-5 py-3 sm:px-8"><Link to={homeFor(user.role)} className="flex items-center gap-3"><img src="/logo_tree.png" alt="Hamro Vansavali" className="size-11 rounded-xl border object-cover"/><span><strong className="block leading-none">Hamro Vansavali</strong><small className="text-[10px] font-black uppercase tracking-widest text-emerald-700">{user.panghait} · {user.role}</small></span></Link><div className="hidden items-center gap-1 md:flex">{links.map(([to,label])=><NavLink key={to} to={to} className={({isActive})=>`rounded-xl px-3 py-2 text-sm font-bold ${isActive?'bg-emerald-50 text-emerald-800':'text-slate-600'}`}>{label}</NavLink>)}<button onClick={signOut} className="ml-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white">Logout</button></div><button onClick={signOut} className="rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white md:hidden">Logout</button></div></nav>}
