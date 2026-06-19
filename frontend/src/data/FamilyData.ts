@@ -1,16 +1,17 @@
-import type { Family } from "../types/Family";
+import type { Family } from "../types/family";
+import { people } from "./People";
 
 export const family: Family = {
   id: 1,
 
-  familyName: "Thapa",
+  familyName: "Sharma",
 
-  subdomain: "thapa",
+  subdomain: "sharma",
 
   description:
-    "Preserving the lineage, history, and heritage of the Thapa family.",
+    "Preserving the lineage, history, and heritage of the Sharma family.",
 
-  totalGenerations: 3,
+  totalGenerations: Math.max(...people.map((person) => person.generation)),
 
-  totalMembers: 4,
+  totalMembers: people.length,
 };

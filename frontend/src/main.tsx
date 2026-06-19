@@ -6,7 +6,8 @@ import "./index.css";
 import App from "./App.tsx";
 
 import { MembersProvider }
-from "./context/MembersContext";
+from "./context/membersContext";
+import { AuthProvider } from "./auth/AuthContext";
 
 createRoot(
   document.getElementById("root")!
@@ -14,11 +15,11 @@ createRoot(
 
   <StrictMode>
 
-    <MembersProvider>
+    <AuthProvider><MembersProvider>
 
       <App />
 
-    </MembersProvider>
+    </MembersProvider></AuthProvider>
 
   </StrictMode>
 

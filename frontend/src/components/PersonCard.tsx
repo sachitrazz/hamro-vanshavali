@@ -1,4 +1,4 @@
-import type { Person } from "../types/Person";
+import type { Person } from "../types/person";
 
 type PersonCardProps = {
   person: Person;
@@ -13,28 +13,38 @@ function PersonCard({ person }: PersonCardProps) {
 
       <div className="space-y-2 text-gray-700">
         <p>
+          <span className="font-semibold">Member ID:</span>{" "}
+          {person.id}
+        </p>
+
+        <p>
+          <span className="font-semibold">Branch:</span>{" "}
+          {person.branch}
+        </p>
+
+        <p>
           <span className="font-semibold">Profession:</span>{" "}
           {person.profession}
         </p>
 
         <p>
           <span className="font-semibold">Generation:</span>{" "}
-          {person.generationLevel}
+          {person.generation}
         </p>
 
         <p>
           <span className="font-semibold">District:</span>{" "}
-          {person.address.district}
+          {person.district}
         </p>
 
         <p>
           <span className="font-semibold">Municipality:</span>{" "}
-          {person.address.municipality}
+          {person.municipality}
         </p>
 
         <p>
           <span className="font-semibold">Ward:</span>{" "}
-          {person.address.ward}
+          {person.ward}
         </p>
 
         <p>
@@ -44,7 +54,7 @@ function PersonCard({ person }: PersonCardProps) {
 
         <p>
           <span className="font-semibold">Status:</span>{" "}
-          {person.isDeceased ? "Deceased" : "Alive"}
+          {person.isAlive ? "Alive" : "Deceased"}
         </p>
       </div>
     </div>
