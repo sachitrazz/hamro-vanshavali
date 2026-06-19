@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { adminConfig } from "../data/AdminConfig";
-import { loginAdmin, type AuthUser } from "../lib/api";
+import { loginAdmin, logoutAdmin, type AuthUser } from "../lib/api";
+
+export type LoginResult = { ok: true } | { ok: false; reason: "invalid" | "unreachable"; message: string };
 
 type AuthContextType = {
   user: AuthUser | null;
@@ -8,7 +9,7 @@ type AuthContextType = {
   isAuthReady: boolean;
   isAdmin: boolean;
   role: AuthUser["role"] | null;
-  login: (username: string, password: string) => Promise<boolean>;
+  login: (username: string, password: string) => Promise<LoginResult>;
   logout: () => void;
 };
 
@@ -42,27 +43,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(nextUser);
   }
 
-  async function login(username: string, password: string) {
+  async function login(username: string, password: string): Promise<LoginResult> {
     try {
       const result = await loginAdmin(username, password);
       persist(result.token, result.user);
-      return true;
-    } catch {
-      // Offline fallback: allow the built-in local admin to sign in.
-      if (username === adminConfig.username && password === adminConfig.password) {
-        persist("local-dev-token", {
-          id: 0,
-          username,
-          email: "",
-          role: "admin",
-        });
-        return true;
+      return { ok: true };
+    } catch (error) {
+      // A failed fetch (TypeError) means the backend is unreachable. Surface that
+      // honestly instead of silently storing a fake token that fails every real
+      // authenticated request afterwards. Any other error is a rejected login.
+      if (error instanceof TypeError) {
+        return {
+          ok: false,
+          reason: "unreachable",
+          message: "Backend unavailable. Start the server and try again.",
+        };
       }
-      return false;
+      return {
+        ok: false,
+        reason: "invalid",
+        message: error instanceof Error && error.message ? error.message : "Invalid admin credentials.",
+      };
     }
   }
 
   function logout() {
+    // Record the logout while the token is still present (best-effort), then
+    // clear local auth regardless of whether the request succeeds.
+    void logoutAdmin().catch(() => undefined);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem("hamro_admin_auth");

@@ -1,4 +1,4 @@
-import type { Person } from "../types/Person";
+import type { Person } from "../types/person";
 
 export const people: Person[] = [
   {

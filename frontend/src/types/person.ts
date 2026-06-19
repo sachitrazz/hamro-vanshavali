@@ -2,8 +2,11 @@ export type Person = {
   id: number;
   fatherId?: number;
   fullName: string;
+  nameNe?: string;
   photo?: string;
+  photos?: string[];
   profession?: string;
+  professionNe?: string;
   generationLevel: number;
   address: {
     country?: string;
@@ -14,6 +17,8 @@ export type Person = {
   };
   gender: "Male" | "Female";
   dob: string;
+  marriageDate?: string;
+  dateOfDeath?: string;
   mobile?: string;
   email?: string;
   maritalStatus?: "Single" | "Married" | "Divorced" | "Widowed";

@@ -2,11 +2,15 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRight,
+  BookOpen,
+  Contact,
   Crown,
   Download,
+  FileClock,
   GitBranch,
   Heart,
   Home,
+  IdCard,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -22,7 +26,8 @@ import {
   X,
 } from "lucide-react";
 import Select, { type StylesConfig } from "react-select";
-import type { Person } from "../types/Person";
+import type { Person } from "../types/person";
+import type { Contributor, Family, HeroSlide } from "../types/family";
 import { useMembers } from "../context/MembersContext";
 import { family as defaultFamily } from "../data/FamilyData";
 import countries from "../data/countries";
@@ -30,14 +35,21 @@ import { nepalDistricts, nepalLocalLevels } from "../data/nepal";
 import { useAuth } from "../context/AuthContext";
 import {
   saveFamily,
+  fetchFamily,
   uploadPhoto,
+  validateImageUpload,
   resolvePhotoUrl,
   fetchUsers,
   createUser,
   updateUser,
   deleteUser,
   changePassword,
+  downloadBackup,
+  restoreBackup,
+  fetchAuditLog,
+  clearAuditLog,
   type AuthUser,
+  type AuditEntry,
 } from "../lib/api";
 import { familyArchiveName, readStoredFamily } from "../lib/family";
 import { buildFamilyIndex, getDescendantCount } from "../lib/relationships";
@@ -84,12 +96,36 @@ const selectStyles: StylesConfig<FatherOption, false> = {
   }),
 };
 
-const navItems = [
-  { label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard, adminOnly: false },
-  { label: "Members", to: "/admin/members", icon: Users, adminOnly: false },
-  { label: "Branches", to: "/admin/branches", icon: GitBranch, adminOnly: true },
-  { label: "Users & Access", to: "/admin/users", icon: ShieldCheck, adminOnly: true },
-  { label: "Settings", to: "/admin/settings", icon: Settings, adminOnly: true },
+type NavItem = { label: string; to: string; icon: typeof LayoutDashboard; adminOnly: boolean };
+type NavSection = { heading: string; items: NavItem[] };
+
+const navSections: NavSection[] = [
+  {
+    heading: "Overview",
+    items: [{ label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard, adminOnly: false }],
+  },
+  {
+    heading: "Archive",
+    items: [
+      { label: "Members", to: "/admin/members", icon: Users, adminOnly: false },
+      { label: "Branches", to: "/admin/branches", icon: GitBranch, adminOnly: true },
+    ],
+  },
+  {
+    heading: "Administration",
+    items: [
+      { label: "Users & Access", to: "/admin/users", icon: ShieldCheck, adminOnly: true },
+      { label: "About Page", to: "/admin/about", icon: Contact, adminOnly: true },
+      { label: "Settings", to: "/admin/settings", icon: Settings, adminOnly: true },
+    ],
+  },
+  {
+    heading: "System",
+    items: [
+      { label: "Backup & Restore", to: "/admin/backups", icon: Download, adminOnly: true },
+      { label: "Audit Logs", to: "/admin/audit", icon: FileClock, adminOnly: true },
+    ],
+  },
 ];
 
 function Admin() {
@@ -97,7 +133,12 @@ function Admin() {
   const { logout, user, isAdmin } = useAuth();
   const { isSyncing, syncError } = useMembers();
   const family = readStoredFamily();
-  const visibleNav = navItems.filter((item) => isAdmin || !item.adminOnly);
+  const visibleSections = navSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => isAdmin || !item.adminOnly),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <div className="min-h-screen bg-[#f6f1e8] text-stone-950">
@@ -123,27 +164,34 @@ function Admin() {
               </button>
             </div>
 
-            <nav className="flex-1 space-y-1 px-4 py-5">
-              {visibleNav.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setSidebarOpen(false)}
-                    className={({ isActive }) =>
-                      `flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition ${
-                        isActive
-                          ? "border border-[#cfddbc] bg-[#eef6e7] text-[#35571e]"
-                          : "text-stone-700 hover:bg-stone-100 hover:text-stone-950"
-                      }`
-                    }
-                  >
-                    <Icon size={18} />
-                    {item.label}
-                  </NavLink>
-                );
-              })}
+            <nav className="flex-1 space-y-5 overflow-y-auto px-4 py-5">
+              {visibleSections.map((section) => (
+                <div key={section.heading} className="space-y-1">
+                  <p className="px-4 pb-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-400">
+                    {section.heading}
+                  </p>
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        onClick={() => setSidebarOpen(false)}
+                        className={({ isActive }) =>
+                          `flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition ${
+                            isActive
+                              ? "border border-[#cfddbc] bg-[#eef6e7] text-[#35571e]"
+                              : "text-stone-700 hover:bg-stone-100 hover:text-stone-950"
+                          }`
+                        }
+                      >
+                        <Icon size={18} />
+                        {item.label}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
 
             <div className="border-t border-stone-200 p-4">
@@ -220,6 +268,9 @@ function Admin() {
               <Route path="exports" element={<ExportData />} />
               <Route path="branches" element={<AdminOnly><Branches /></AdminOnly>} />
               <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
+              <Route path="about" element={<AdminOnly><AboutPage /></AdminOnly>} />
+              <Route path="backups" element={<AdminOnly><BackupsPage /></AdminOnly>} />
+              <Route path="audit" element={<AdminOnly><AuditLogsPage /></AdminOnly>} />
               <Route path="settings" element={<AdminOnly><SettingsPage /></AdminOnly>} />
               <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
             </Routes>
@@ -252,6 +303,7 @@ function PageTitle({
 
 function AdminDashboard() {
   const { members } = useMembers();
+  const { isAdmin } = useAuth();
   const family = readStoredFamily();
   const index = useMemo(() => buildFamilyIndex(members), [members]);
 
@@ -268,9 +320,25 @@ function AdminDashboard() {
 
   const stats = [
     { label: "Total Members", value: members.length, icon: Users },
-    { label: "Generations", value: generations, icon: Layers },
-    { label: "Family Branches", value: branchCount, icon: GitBranch },
-    { label: "Living Records", value: living, icon: Heart },
+    { label: "Living Members", value: living, icon: Heart },
+    { label: "Deceased Members", value: deceased, icon: Users },
+    { label: "Total Branches", value: branchCount, icon: GitBranch },
+    { label: "Total Generations", value: generations, icon: Layers },
+  ];
+
+  const quickActions = [
+    { label: "Add Member", description: "Create a new record", icon: UserPlus, to: "/admin/members/new", adminOnly: false },
+    { label: "Manage Branches", description: "Review lineage branches", icon: GitBranch, to: "/admin/branches", adminOnly: true },
+    { label: "Import Members", description: "Bulk add from CSV", icon: Upload, to: "/admin/import", adminOnly: false },
+    { label: "Manage Users", description: "Roles and access", icon: ShieldCheck, to: "/admin/users", adminOnly: true },
+    { label: "Settings", description: "Archive identity & contact", icon: Settings, to: "/admin/settings", adminOnly: true },
+  ].filter((action) => isAdmin || !action.adminOnly);
+
+  const health = [
+    { label: "Root ancestor defined", ok: Boolean(rootFather) },
+    { label: "Family description", ok: Boolean(family?.description?.trim()) },
+    { label: "Archive name set", ok: Boolean(family?.familyName?.trim()) && family.familyName !== "FamilyName" },
+    { label: "Members recorded", ok: members.length > 0 },
   ];
 
   return (
@@ -303,7 +371,7 @@ function AdminDashboard() {
       </section>
 
       {/* Stat tiles */}
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {stats.map(({ label, value, icon: Icon }) => (
           <div key={label} className={`${cardClass} p-5`}>
             <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#cfddbc] bg-[#eef6e7] text-[#4B7A27]">
@@ -313,6 +381,28 @@ function AdminDashboard() {
             <p className="mt-1 text-sm font-medium text-stone-500">{label}</p>
           </div>
         ))}
+      </div>
+
+      {/* Quick actions */}
+      <div className="mt-5">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">Quick Actions</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {quickActions.map(({ label, description, icon: Icon, to }) => (
+            <Link
+              key={label}
+              to={to}
+              className={`${cardClass} group flex items-start gap-3 p-5 transition hover:border-[#b9cda2] hover:bg-[#fbf8f1]`}
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#cfddbc] bg-[#eef6e7] text-[#4B7A27]">
+                <Icon size={18} />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-semibold text-stone-950">{label}</span>
+                <span className="mt-0.5 block text-xs text-stone-500">{description}</span>
+              </span>
+            </Link>
+          ))}
+        </div>
       </div>
 
       {/* Founder spotlight + composition */}
@@ -375,6 +465,29 @@ function AdminDashboard() {
               right={{ name: "Deceased", value: deceased, color: "#a8a29e" }}
             />
           </div>
+        </div>
+      </div>
+
+      {/* Archive health */}
+      <div className={`${cardClass} mt-5 p-6`}>
+        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">Archive Health</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {health.map((check) => (
+            <div
+              key={check.label}
+              className="flex items-center justify-between rounded-lg border border-stone-200 bg-[#fbf8f1] px-4 py-3"
+            >
+              <span className="text-sm font-medium text-stone-700">{check.label}</span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                  check.ok ? "bg-[#eef6e7] text-[#35571e]" : "bg-amber-50 text-amber-700"
+                }`}
+              >
+                <span className={`h-2 w-2 rounded-full ${check.ok ? "bg-[#4B7A27]" : "bg-amber-500"}`} />
+                {check.ok ? "OK" : "Needs attention"}
+              </span>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -699,8 +812,7 @@ function MemberForm() {
   const [generationLevel, setGenerationLevel] = useState(editingMember?.generationLevel ?? 1);
   const [mobile, setMobile] = useState(editingMember?.mobile ?? "");
   const [email, setEmail] = useState(editingMember?.email ?? "");
-  const [country, setCountry] = useState(editingMember?.address?.country && editingMember.address.country !== "Nepal" ? "Other" : "Nepal");
-  const [otherCountry, setOtherCountry] = useState(country === "Other" ? editingMember?.address?.country ?? "" : "");
+  const [country, setCountry] = useState(editingMember?.address?.country || "Nepal");
   const [district, setDistrict] = useState(editingMember?.address?.district ?? "");
   const [municipality, setMunicipality] = useState(editingMember?.address?.municipality ?? "");
   const [ward, setWard] = useState(editingMember?.address?.ward?.toString() ?? "");
@@ -740,12 +852,10 @@ function MemberForm() {
     if (!files || files.length === 0) return;
     const file = files[0];
 
-    if (!file.type.startsWith("image/")) {
-      alert("Please select a valid image file.");
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      alert("Image size should be less than 10MB.");
+    const validationError = validateImageUpload(file);
+    if (validationError) {
+      alert(validationError);
+      event.target.value = "";
       return;
     }
 
@@ -780,10 +890,6 @@ function MemberForm() {
       alert("Please select a father for this member.");
       return;
     }
-    if (country === "Other" && !otherCountry.trim()) {
-      alert("Please enter the country name.");
-      return;
-    }
     if (dob && new Date(dob) > new Date()) {
       alert("Date of birth cannot be in the future.");
       return;
@@ -807,7 +913,6 @@ function MemberForm() {
 
     const nextId = editingMemberId ?? (members.length === 0 ? 1 : Math.max(...members.map((member) => member.id)) + 1);
     const wardValue = ward.trim() === "" ? undefined : isNaN(Number(ward)) ? ward.trim() : Number(ward);
-    const actualCountry = country === "Nepal" ? "Nepal" : otherCountry.trim();
     const memberData: Person = {
       id: nextId,
       fullName: fullName.trim(),
@@ -822,7 +927,7 @@ function MemberForm() {
       generationLevel: isRootFather ? 1 : members.length === 0 ? 1 : generationLevel,
       fatherId: isRootFather ? undefined : fatherId,
       address: {
-        country: actualCountry,
+        country: country.trim(),
         district: district.trim(),
         municipality: municipality.trim(),
         tole: tole.trim() || undefined,
@@ -1018,17 +1123,12 @@ function MemberForm() {
                 className={selectClass}
               >
                 {countries.map((item) => (
-                  <option key={item} value={item === "Nepal" ? "Nepal" : "Other"}>
+                  <option key={item} value={item}>
                     {item}
                   </option>
                 ))}
               </select>
             </Field>
-            {country === "Other" && (
-              <Field label="Country Name" required>
-                <input value={otherCountry} onChange={(event) => setOtherCountry(event.target.value)} className={inputClass} disabled={saving || uploading} />
-              </Field>
-            )}
             <Field label="District">
               {country === "Nepal" ? (
                 <select value={district} onChange={(event) => setDistrict(event.target.value)} className={selectClass} disabled={saving || uploading}>
@@ -1354,7 +1454,6 @@ function UsersPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     fetchUsers()
       .then((list) => {
         if (!cancelled) {
@@ -1381,8 +1480,8 @@ function UsersPage() {
       alert("Username is required.");
       return;
     }
-    if (form.password.length < 6) {
-      alert("Password must be at least 6 characters.");
+    if (form.password.length < 8) {
+      alert("Password must be at least 8 characters.");
       return;
     }
     setCreating(true);
@@ -1432,7 +1531,7 @@ function UsersPage() {
               onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
               className={inputClass}
               disabled={creating}
-              placeholder="min 6 characters"
+              placeholder="min 8 characters"
             />
           </Field>
           <Field label="Role">
@@ -1499,8 +1598,8 @@ function UserRow({ user, isSelf, onChanged }: { user: AuthUser; isSelf: boolean;
   }
 
   async function savePassword() {
-    if (pw.length < 6) {
-      alert("Password must be at least 6 characters.");
+    if (pw.length < 8) {
+      alert("Password must be at least 8 characters.");
       return;
     }
     setBusy(true);
@@ -1528,22 +1627,31 @@ function UserRow({ user, isSelf, onChanged }: { user: AuthUser; isSelf: boolean;
     }
   }
 
+  const isLockedMaster = !!user.isMaster && !isSelf;
+  const masterTitle = isLockedMaster ? "Protected master account — only its owner can manage it" : undefined;
+
   return (
     <tr className="bg-white align-top">
       <td className="px-5 py-4">
-        <div className="font-semibold text-stone-950">
+        <div className="flex items-center gap-2 font-semibold text-stone-950">
           {user.username}
-          {isSelf && <span className="ml-2 text-xs font-normal text-stone-400">(you)</span>}
+          {isSelf && <span className="text-xs font-normal text-stone-400">(you)</span>}
+          {user.isMaster && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#35571e]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#35571e]">
+              <Crown size={11} />
+              Master
+            </span>
+          )}
         </div>
         <div className="mt-1 text-stone-500">{user.email || "No email"}</div>
       </td>
       <td className="px-5 py-4">
         <select
           value={user.role}
-          disabled={busy || isSelf}
+          disabled={busy || isSelf || isLockedMaster}
           onChange={(e) => changeRole(e.target.value as "admin" | "editor")}
           className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm disabled:opacity-60"
-          title={isSelf ? "You cannot change your own role" : undefined}
+          title={isSelf ? "You cannot change your own role" : masterTitle}
         >
           <option value="editor">Editor</option>
           <option value="admin">Admin</option>
@@ -1553,20 +1661,20 @@ function UserRow({ user, isSelf, onChanged }: { user: AuthUser; isSelf: boolean;
       <td className="px-5 py-4">
         <div className="flex flex-col items-end gap-2">
           <div className="flex gap-2">
-            <button type="button" onClick={() => setShowPw((v) => !v)} disabled={busy} className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-800 disabled:opacity-50">
+            <button type="button" onClick={() => setShowPw((v) => !v)} disabled={busy || isLockedMaster} title={masterTitle} className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-800 disabled:opacity-50">
               Change password
             </button>
             <button
               type="button"
               onClick={remove}
-              disabled={busy || isSelf}
-              title={isSelf ? "You cannot delete your own account" : undefined}
+              disabled={busy || isSelf || isLockedMaster}
+              title={isSelf ? "You cannot delete your own account" : masterTitle}
               className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
             >
               Delete
             </button>
           </div>
-          {showPw && (
+          {showPw && !isLockedMaster && (
             <div className="flex gap-2">
               <input
                 type="password"
@@ -1598,8 +1706,8 @@ function ChangePasswordCard() {
       alert("Please enter your current password.");
       return;
     }
-    if (next.length < 6) {
-      alert("New password must be at least 6 characters.");
+    if (next.length < 8) {
+      alert("New password must be at least 8 characters.");
       return;
     }
     if (next !== confirm) {
@@ -1649,37 +1757,913 @@ function ChangePasswordCard() {
   );
 }
 
+function AssetUploader({
+  label,
+  value,
+  busy,
+  onUpload,
+  onClear,
+  inputId,
+}: {
+  label: string;
+  value: string;
+  busy: boolean;
+  onUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onClear: () => void;
+  inputId: string;
+}) {
+  return (
+    <div>
+      <span className="mb-2 block text-sm font-semibold text-stone-700">{label}</span>
+      <div className="flex items-center gap-4">
+        <label
+          htmlFor={inputId}
+          className={`flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-stone-300 bg-[linear-gradient(135deg,#eaf4df,#f8efe1)] text-[#4B7A27] transition ${
+            busy ? "cursor-not-allowed opacity-70" : "cursor-pointer hover:border-[#4B7A27]"
+          }`}
+        >
+          {value ? (
+            <img src={resolvePhotoUrl(value)} alt={label} className="h-full w-full object-contain" />
+          ) : (
+            <Upload size={20} />
+          )}
+        </label>
+        <div className="min-w-0">
+          <p className="text-xs text-stone-500">{busy ? "Uploading..." : "PNG or JPG, square works best."}</p>
+          {value && (
+            <button type="button" onClick={onClear} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-stone-500 hover:text-red-700">
+              <Trash2 size={13} />
+              Remove
+            </button>
+          )}
+        </div>
+        <input id={inputId} type="file" accept="image/*" onChange={onUpload} className="hidden" disabled={busy} />
+      </div>
+    </div>
+  );
+}
+
+type StoredFamilyExtras = {
+  logo?: string;
+  favicon?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  contributors?: Contributor[];
+  showDob?: boolean;
+  showAddress?: boolean;
+  showContact?: boolean;
+};
+
+// Self-contained editor for the Home page hero carousel. Fetches the live family
+// and saves via the /family merge, so it never clobbers other settings.
+function HeroSlidesCard() {
+  const [family, setFamily] = useState<Family | null>(null);
+  const [slides, setSlides] = useState<HeroSlide[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [uploadingId, setUploadingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchFamily()
+      .then((f) => {
+        if (cancelled) return;
+        setFamily(f);
+        setSlides(f.heroSlides ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function addSlide() {
+    setSlides((list) => [
+      ...list,
+      { id: (list.reduce((max, s) => Math.max(max, s.id), 0) || 0) + 1, photoUrl: "", title: "", caption: "" },
+    ]);
+  }
+  function updateSlide(id: number, patch: Partial<HeroSlide>) {
+    setSlides((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  }
+  function removeSlide(id: number) {
+    setSlides((list) => list.filter((s) => s.id !== id));
+  }
+  async function uploadSlidePhoto(event: React.ChangeEvent<HTMLInputElement>, id: number) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const validationError = validateImageUpload(file);
+    if (validationError) {
+      alert(validationError);
+      event.target.value = "";
+      return;
+    }
+    setUploadingId(id);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await uploadPhoto(file.name, String(reader.result ?? ""));
+        updateSlide(id, { photoUrl: res.url });
+      } catch (error) {
+        alert(error instanceof Error ? error.message : "Failed to upload image.");
+      } finally {
+        setUploadingId(null);
+      }
+    };
+    reader.onerror = () => {
+      alert("Failed to read file.");
+      setUploadingId(null);
+    };
+    reader.readAsDataURL(file);
+  }
+  async function save() {
+    if (!family) return;
+    setSaving(true);
+    try {
+      const cleaned = slides
+        .filter((s) => s.photoUrl.trim())
+        .map((s) => ({ id: s.id, photoUrl: s.photoUrl.trim(), title: (s.title || "").trim(), caption: (s.caption || "").trim() }));
+      const saved = await saveFamily({ ...family, heroSlides: cleaned });
+      setFamily(saved);
+      setSlides(saved.heroSlides ?? cleaned);
+      alert("Hero carousel saved.");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to save carousel.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsCard
+      title="Home Hero Carousel"
+      description="Photo slides that rotate in the Home page banner, alongside the founder card. Each needs a photo; title and caption are optional."
+    >
+      <div className="grid gap-4">
+        {slides.length === 0 && (
+          <p className="rounded-lg border border-dashed border-stone-300 bg-[#fbf8f1] px-4 py-6 text-center text-sm text-stone-500">
+            No slides yet. The founder card always shows; add photos here to make the banner rotate.
+          </p>
+        )}
+        {slides.map((s) => (
+          <div key={s.id} className="rounded-lg border border-stone-200 bg-[#fbf8f1] p-4">
+            <div className="flex items-start gap-4">
+              <div className="shrink-0">
+                {resolvePhotoUrl(s.photoUrl) ? (
+                  <img src={resolvePhotoUrl(s.photoUrl)} alt={s.title || "Slide"} className="h-20 w-16 rounded-md border border-stone-200 object-cover" />
+                ) : (
+                  <div className="flex h-20 w-16 items-center justify-center rounded-md border border-dashed border-stone-300 bg-white text-[10px] text-stone-400">
+                    No photo
+                  </div>
+                )}
+                <label className="mt-2 block cursor-pointer text-center text-[11px] font-semibold text-[#4B7A27] hover:underline">
+                  {uploadingId === s.id ? "Uploading…" : "Upload"}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadSlidePhoto(e, s.id)} disabled={uploadingId === s.id} />
+                </label>
+              </div>
+              <div className="grid flex-1 gap-3">
+                <Field label="Title">
+                  <input value={s.title ?? ""} onChange={(e) => updateSlide(s.id, { title: e.target.value })} placeholder="e.g. Annual gathering, 2081" className={inputClass} />
+                </Field>
+                <Field label="Caption">
+                  <input value={s.caption ?? ""} onChange={(e) => updateSlide(s.id, { caption: e.target.value })} className={inputClass} />
+                </Field>
+              </div>
+              <button
+                type="button"
+                onClick={() => removeSlide(s.id)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-semibold text-stone-500 transition hover:border-red-200 hover:text-red-600"
+              >
+                <Trash2 size={13} />
+                Remove
+              </button>
+            </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={addSlide}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#b9cda2] px-4 py-2.5 text-sm font-semibold text-[#35571e] transition hover:bg-[#eef6e7]"
+          >
+            <Plus size={15} />
+            Add slide
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving || !family}
+            className="rounded-lg bg-[#4B7A27] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save carousel"}
+          </button>
+        </div>
+      </div>
+    </SettingsCard>
+  );
+}
+
+function SettingsCard({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`${cardClass} mt-5 p-6 first:mt-0`}>
+      <p className="font-serif text-2xl font-semibold text-stone-950">{title}</p>
+      {description && <p className="mt-1 text-sm text-stone-500">{description}</p>}
+      <div className="mt-5">{children}</div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Audit Logs                                                                 */
+/* -------------------------------------------------------------------------- */
+
+const AUDIT_ACTION_META: Record<string, { label: string; tone: string }> = {
+  "auth.login": { label: "Sign in", tone: "bg-[#35571e]/10 text-[#35571e]" },
+  "auth.logout": { label: "Sign out", tone: "bg-stone-200 text-stone-700" },
+  "auth.login_failed": { label: "Failed sign-in", tone: "bg-red-100 text-red-700" },
+  "auth.password_change": { label: "Password change", tone: "bg-amber-100 text-amber-800" },
+  "member.create": { label: "Member added", tone: "bg-[#35571e]/10 text-[#35571e]" },
+  "member.update": { label: "Member edited", tone: "bg-amber-100 text-amber-800" },
+  "member.bulk_save": { label: "Members bulk update", tone: "bg-sky-100 text-sky-800" },
+  "member.delete": { label: "Member deleted", tone: "bg-red-100 text-red-700" },
+  "user.create": { label: "User created", tone: "bg-[#35571e]/10 text-[#35571e]" },
+  "user.update": { label: "User updated", tone: "bg-amber-100 text-amber-800" },
+  "user.role_change": { label: "Privilege change", tone: "bg-purple-100 text-purple-800" },
+  "user.delete": { label: "User deleted", tone: "bg-red-100 text-red-700" },
+  "settings.update": { label: "Settings updated", tone: "bg-sky-100 text-sky-800" },
+  "news.update": { label: "News updated", tone: "bg-sky-100 text-sky-800" },
+  "backup.download": { label: "Backup downloaded", tone: "bg-stone-200 text-stone-700" },
+  restore: { label: "Backup restored", tone: "bg-red-100 text-red-700" },
+  "audit.clear": { label: "Logs cleared", tone: "bg-red-100 text-red-700" },
+};
+
+function AuditLogsPage() {
+  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAuditLog(500)
+      .then((data) => {
+        if (!cancelled) {
+          setEntries(data ?? []);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load audit log.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  async function handleClear() {
+    if (!window.confirm("Clear the entire audit log? This cannot be undone.")) return;
+    try {
+      await clearAuditLog();
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to clear log.");
+    }
+  }
+
+  return (
+    <>
+      <PageTitle eyebrow="System" title="Audit Logs">
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setRefreshKey((k) => k + 1)}
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-800"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={handleClear}
+            disabled={entries.length === 0}
+            className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 disabled:opacity-50"
+          >
+            Clear log
+          </button>
+        </div>
+      </PageTitle>
+
+      <p className="-mt-2 mb-5 max-w-2xl text-sm text-stone-500">
+        A running record of sign-ins and changes to members, users, settings, and backups.
+      </p>
+
+      <div className={`${cardClass} overflow-hidden`}>
+        {loading ? (
+          <p className="px-5 py-8 text-center text-sm text-stone-500">Loading audit log…</p>
+        ) : error ? (
+          <p className="px-5 py-8 text-center text-sm text-red-700">{error}</p>
+        ) : entries.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-stone-500">No activity recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left">
+              <thead className="bg-[#fbf8f1] text-xs uppercase tracking-[0.16em] text-stone-500">
+                <tr>
+                  <th className="px-5 py-4">When</th>
+                  <th className="px-5 py-4">Action</th>
+                  <th className="px-5 py-4">Details</th>
+                  <th className="px-5 py-4">By</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-200 text-sm">
+                {entries.map((entry) => {
+                  const meta = AUDIT_ACTION_META[entry.action] || { label: entry.action, tone: "bg-stone-200 text-stone-700" };
+                  return (
+                    <tr key={entry.id} className="bg-white align-top">
+                      <td className="whitespace-nowrap px-5 py-4 text-stone-600">{new Date(entry.at).toLocaleString()}</td>
+                      <td className="px-5 py-4">
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${meta.tone}`}>{meta.label}</span>
+                      </td>
+                      <td className="px-5 py-4 text-stone-700">{entry.detail}</td>
+                      <td className="whitespace-nowrap px-5 py-4">
+                        <span className="font-medium text-stone-900">{entry.actorUsername}</span>
+                        {entry.ip && <span className="block text-xs text-stone-400">{entry.ip}</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Backup & Restore                                                           */
+/* -------------------------------------------------------------------------- */
+
+function BackupsPage() {
+  const [downloading, setDownloading] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleBackup() {
+    setDownloading(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await downloadBackup();
+      setMessage("Backup downloaded. Keep the .zip file somewhere safe.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Backup failed.");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  async function handleRestore() {
+    if (!restoreFile) return;
+    if (
+      !window.confirm(
+        "Restoring will OVERWRITE all current members, family settings, users, news, and photos with the contents of this backup. This cannot be undone. Continue?"
+      )
+    )
+      return;
+    setRestoring(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await restoreBackup(restoreFile);
+      const { members, users, photos } = result.counts;
+      setMessage(`${result.message} Restored ${members ?? 0} members, ${users ?? 0} users, ${photos} photos. Reloading…`);
+      setTimeout(() => window.location.reload(), 1800);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Restore failed.");
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  return (
+    <>
+      <PageTitle eyebrow="System" title="Backup & Restore" />
+      <p className="-mt-2 mb-5 max-w-2xl text-sm text-stone-500">
+        Download a complete snapshot of your archive — every member, the family settings, team accounts,
+        contributors, news, and all uploaded photos — as a single .zip file. Restore re-imports that file.
+      </p>
+
+      <div className={`${cardClass} p-6`}>
+        <div className="flex items-center gap-2">
+          <Download size={18} className="text-[#4B7A27]" />
+          <p className="font-serif text-xl font-semibold">Create a backup</p>
+        </div>
+        <p className="mt-1 text-sm text-stone-500">
+          Includes all data and photos, plus a <span className="font-medium">members.csv</span> you can open in Excel.
+        </p>
+        <button
+          type="button"
+          onClick={handleBackup}
+          disabled={downloading}
+          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#4B7A27] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          <Download size={16} />
+          {downloading ? "Preparing…" : "Download backup (.zip)"}
+        </button>
+      </div>
+
+      <div className={`${cardClass} mt-5 p-6`}>
+        <div className="flex items-center gap-2">
+          <Upload size={18} className="text-[#4B7A27]" />
+          <p className="font-serif text-xl font-semibold">Restore from a backup</p>
+        </div>
+        <p className="mt-1 text-sm text-stone-500">
+          Upload a .zip created here. This <span className="font-semibold text-red-700">replaces all current data and photos</span>.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <input
+            type="file"
+            accept=".zip,application/zip"
+            onChange={(e) => {
+              setRestoreFile(e.target.files?.[0] ?? null);
+              setMessage(null);
+              setError(null);
+            }}
+            className="text-sm"
+          />
+          <button
+            type="button"
+            onClick={handleRestore}
+            disabled={!restoreFile || restoring}
+            className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-5 py-3 text-sm font-semibold text-red-700 disabled:opacity-50"
+          >
+            <Upload size={16} />
+            {restoring ? "Restoring…" : "Restore"}
+          </button>
+        </div>
+      </div>
+
+      {message && <p className="mt-4 rounded-lg border border-[#cfddbc] bg-[#eef6e7] px-4 py-3 text-sm text-[#35571e]">{message}</p>}
+      {error && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* About Page — manage public team profiles & past contributors               */
+/* -------------------------------------------------------------------------- */
+
+function TeamProfileCard({ user, isSelf, onSaved }: { user: AuthUser; isSelf: boolean; onSaved: () => void }) {
+  const [displayName, setDisplayName] = useState(user.displayName ?? "");
+  const [email, setEmail] = useState(user.email ?? "");
+  const [phone, setPhone] = useState(user.phone ?? "");
+  const [bio, setBio] = useState(user.bio ?? "");
+  const [photoUrl, setPhotoUrl] = useState(user.photoUrl ?? "");
+  const [role, setRole] = useState<"admin" | "editor">(user.role);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  async function onUpload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const validationError = validateImageUpload(file);
+    if (validationError) {
+      alert(validationError);
+      event.target.value = "";
+      return;
+    }
+    setUploading(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await uploadPhoto(file.name, String(reader.result ?? ""));
+        setPhotoUrl(res.url);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : "Failed to upload image.");
+      } finally {
+        setUploading(false);
+      }
+    };
+    reader.onerror = () => {
+      alert("Failed to read file.");
+      setUploading(false);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function save() {
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      alert("Please enter a valid email address.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateUser(user.id, {
+        displayName: displayName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        bio: bio.trim(),
+        photoUrl: photoUrl.trim(),
+        ...(isSelf ? {} : { role }),
+      });
+      onSaved();
+      alert(`Profile saved for ${user.username}.`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to save profile.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className={`${cardClass} p-5`}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span className="font-serif text-lg font-semibold text-stone-950">{user.username}</span>
+          {isSelf && <span className="text-xs text-stone-400">(you)</span>}
+        </div>
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+            user.role === "admin" ? "bg-[#35571e]/10 text-[#35571e]" : "bg-stone-100 text-stone-600"
+          }`}
+        >
+          {user.role === "admin" ? <ShieldCheck size={12} /> : <Layers size={12} />}
+          {user.role === "admin" ? "Admin" : "Editor"}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-5 md:grid-cols-[200px_1fr]">
+        <AssetUploader
+          label="Photo"
+          value={photoUrl}
+          busy={uploading}
+          onUpload={onUpload}
+          onClear={() => setPhotoUrl("")}
+          inputId={`team-photo-${user.id}`}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Display name">
+            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={user.username} className={inputClass} />
+          </Field>
+          <Field label="Role">
+            <select
+              value={role}
+              disabled={isSelf || user.isMaster === true}
+              onChange={(e) => setRole(e.target.value as "admin" | "editor")}
+              className={selectClass}
+              title={isSelf ? "You cannot change your own role" : user.isMaster ? "Protected master account" : undefined}
+            >
+              <option value="editor">Editor</option>
+              <option value="admin">Admin</option>
+            </select>
+          </Field>
+          <Field label="Email">
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Contact number">
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Bio" className="sm:col-span-2">
+            <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={2} className={inputClass} />
+          </Field>
+        </div>
+      </div>
+
+      <div className="mt-4 flex justify-end">
+        <button type="button" onClick={save} disabled={saving || uploading} className="rounded-lg bg-[#4B7A27] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+          {saving ? "Saving..." : "Save profile"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AboutPage() {
+  const { user: currentUser } = useAuth();
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [family, setFamily] = useState<Family | null>(null);
+  const [contributors, setContributors] = useState<Contributor[]>([]);
+  const [savingContributors, setSavingContributors] = useState(false);
+  const [uploadingContributor, setUploadingContributor] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchUsers()
+      .then((list) => {
+        if (!cancelled) {
+          setUsers(list);
+          setUsersError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setUsersError(err instanceof Error ? err.message : "Failed to load team.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingUsers(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchFamily()
+      .then((f) => {
+        if (cancelled) return;
+        setFamily(f);
+        setContributors(f.contributors ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function addContributor() {
+    setContributors((list) => [
+      ...list,
+      { id: (list.reduce((max, c) => Math.max(max, c.id), 0) || 0) + 1, name: "", role: "", note: "", photoUrl: "" },
+    ]);
+  }
+  function updateContributor(id: number, patch: Partial<Contributor>) {
+    setContributors((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  }
+  function removeContributor(id: number) {
+    setContributors((list) => list.filter((c) => c.id !== id));
+  }
+  async function uploadContributorPhoto(event: React.ChangeEvent<HTMLInputElement>, id: number) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const validationError = validateImageUpload(file);
+    if (validationError) {
+      alert(validationError);
+      event.target.value = "";
+      return;
+    }
+    setUploadingContributor(id);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await uploadPhoto(file.name, String(reader.result ?? ""));
+        updateContributor(id, { photoUrl: res.url });
+      } catch (error) {
+        alert(error instanceof Error ? error.message : "Failed to upload image.");
+      } finally {
+        setUploadingContributor(null);
+      }
+    };
+    reader.onerror = () => {
+      alert("Failed to read file.");
+      setUploadingContributor(null);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function saveContributors() {
+    if (!family) return;
+    setSavingContributors(true);
+    try {
+      const cleaned = contributors
+        .filter((c) => c.name.trim())
+        .map((c) => ({
+          id: c.id,
+          name: c.name.trim(),
+          role: c.role?.trim() || "",
+          note: c.note?.trim() || "",
+          photoUrl: c.photoUrl?.trim() || "",
+        }));
+      const saved = await saveFamily({ ...family, contributors: cleaned });
+      setFamily(saved);
+      setContributors(saved.contributors ?? cleaned);
+      alert("Contributors saved.");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to save contributors.");
+    } finally {
+      setSavingContributors(false);
+    }
+  }
+
+  return (
+    <>
+      <PageTitle eyebrow="Public Page" title="About Page" />
+      <p className="-mt-2 mb-5 max-w-2xl text-sm text-stone-500">
+        Everything here is editable and feeds the public About page — no values are hardcoded. Set each team
+        member's photo, name, email and contact, and list the elders or authors whose work this archive builds on.
+      </p>
+
+      <div className="flex items-center gap-2">
+        <IdCard size={18} className="text-[#4B7A27]" />
+        <h2 className="font-serif text-2xl font-semibold text-stone-950">Team Profiles</h2>
+      </div>
+      <p className="mt-1 text-sm text-stone-500">Admins and editors shown publicly on the About page.</p>
+
+      {loadingUsers ? (
+        <p className="mt-4 text-sm text-stone-500">Loading team...</p>
+      ) : usersError ? (
+        <p className="mt-4 text-sm text-red-700">{usersError}</p>
+      ) : (
+        <div className="mt-4 grid gap-4">
+          {users.map((u) => (
+            <TeamProfileCard key={u.id} user={u} isSelf={currentUser?.id === u.id} onSaved={() => setRefreshKey((k) => k + 1)} />
+          ))}
+        </div>
+      )}
+
+      <div className="mt-10 flex items-center gap-2">
+        <BookOpen size={18} className="text-[#9a7b3f]" />
+        <h2 className="font-serif text-2xl font-semibold text-stone-950">Previous Contributors</h2>
+      </div>
+      <p className="mt-1 text-sm text-stone-500">Authors, elders, and record keepers whose work this archive builds upon.</p>
+
+      <div className="mt-4 grid gap-4">
+        {contributors.length === 0 && (
+          <p className="rounded-lg border border-dashed border-stone-300 bg-[#fbf8f1] px-4 py-6 text-center text-sm text-stone-500">
+            No contributors added yet. Add the people whose earlier work this archive builds upon.
+          </p>
+        )}
+        {contributors.map((c) => (
+          <div key={c.id} className={`${cardClass} p-4`}>
+            <div className="flex items-start gap-4">
+              <div className="shrink-0">
+                {resolvePhotoUrl(c.photoUrl) ? (
+                  <img src={resolvePhotoUrl(c.photoUrl)} alt={c.name} className="h-16 w-16 rounded-full border border-stone-200 object-cover" />
+                ) : (
+                  <div className="flex h-16 w-16 items-center justify-center rounded-full border border-stone-200 bg-[#fbf8f1] text-xs text-stone-400">No photo</div>
+                )}
+                <label className="mt-2 block cursor-pointer text-center text-[11px] font-semibold text-[#4B7A27] hover:underline">
+                  {uploadingContributor === c.id ? "Uploading…" : "Upload"}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadContributorPhoto(e, c.id)} disabled={uploadingContributor === c.id} />
+                </label>
+              </div>
+              <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                <Field label="Name">
+                  <input value={c.name} onChange={(e) => updateContributor(c.id, { name: e.target.value })} className={inputClass} />
+                </Field>
+                <Field label="Role / Title">
+                  <input value={c.role ?? ""} onChange={(e) => updateContributor(c.id, { role: e.target.value })} placeholder="e.g. Author, 2052 BS family book" className={inputClass} />
+                </Field>
+                <Field label="Note" className="sm:col-span-2">
+                  <textarea value={c.note ?? ""} onChange={(e) => updateContributor(c.id, { note: e.target.value })} className={inputClass} rows={2} />
+                </Field>
+              </div>
+              <button
+                type="button"
+                onClick={() => removeContributor(c.id)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-semibold text-stone-500 transition hover:border-red-200 hover:text-red-600"
+              >
+                <Trash2 size={13} />
+                Remove
+              </button>
+            </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={addContributor}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#b9cda2] px-4 py-2.5 text-sm font-semibold text-[#35571e] transition hover:bg-[#eef6e7]"
+          >
+            <Plus size={15} />
+            Add contributor
+          </button>
+          <button
+            type="button"
+            onClick={saveContributors}
+            disabled={savingContributors || !family}
+            className="rounded-lg bg-[#4B7A27] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {savingContributors ? "Saving..." : "Save contributors"}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function SettingsPage() {
   const savedFamilyRaw = typeof window !== "undefined" ? localStorage.getItem("hamro_family_data") : null;
-  const savedFamily = savedFamilyRaw ? JSON.parse(savedFamilyRaw) : readStoredFamily();
+  const savedFamily: (typeof defaultFamily & StoredFamilyExtras) = savedFamilyRaw
+    ? { ...defaultFamily, ...JSON.parse(savedFamilyRaw) }
+    : { ...defaultFamily, ...readStoredFamily() };
+
+  // Identity (persisted to the backend via PUT /family + local cache)
   const [familyName, setFamilyName] = useState<string>(savedFamily?.familyName ?? defaultFamily.familyName);
   const [subdomain, setSubdomain] = useState<string>(savedFamily?.subdomain ?? defaultFamily.subdomain);
   const [description, setDescription] = useState<string>(savedFamily?.description ?? defaultFamily.description);
 
-  function saveFamilyDetails() {
+  // Branding + contact + visibility (persisted in local family cache; the backend
+  // /family route does not store these fields, so we keep them client-side only).
+  const [logo, setLogo] = useState<string>(savedFamily.logo ?? "");
+  const [favicon, setFavicon] = useState<string>(savedFamily.favicon ?? "");
+  const [contactEmail, setContactEmail] = useState<string>(savedFamily.contactEmail ?? "");
+  const [contactPhone, setContactPhone] = useState<string>(savedFamily.contactPhone ?? "");
+  const [showDob, setShowDob] = useState<boolean>(savedFamily.showDob ?? true);
+  const [showAddress, setShowAddress] = useState<boolean>(savedFamily.showAddress ?? true);
+  const [showContact, setShowContact] = useState<boolean>(savedFamily.showContact ?? false);
+
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingFavicon, setUploadingFavicon] = useState(false);
+
+  async function handleAssetUpload(
+    event: React.ChangeEvent<HTMLInputElement>,
+    setValue: (url: string) => void,
+    setBusy: (busy: boolean) => void
+  ) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const validationError = validateImageUpload(file);
+    if (validationError) {
+      alert(validationError);
+      event.target.value = "";
+      return;
+    }
+    setBusy(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await uploadPhoto(file.name, String(reader.result ?? ""));
+        setValue(res.url);
+      } catch (error) {
+        alert(error instanceof Error ? error.message : "Failed to upload image.");
+      } finally {
+        setBusy(false);
+      }
+    };
+    reader.onerror = () => {
+      alert("Failed to read file.");
+      setBusy(false);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function saveSettings() {
+    if (contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())) {
+      alert("Please enter a valid contact email address.");
+      return;
+    }
     const nextFamily = {
       ...defaultFamily,
       familyName: familyName.trim() || "FamilyName",
       subdomain: subdomain.trim() || "familyname",
       description: description.trim(),
+      logo: logo.trim() || undefined,
+      favicon: favicon.trim() || undefined,
+      contactEmail: contactEmail.trim() || undefined,
+      contactPhone: contactPhone.trim() || undefined,
+      showDob,
+      showAddress,
+      showContact,
     };
     localStorage.setItem("hamro_family_data", JSON.stringify(nextFamily));
+    // Backend only persists identity fields; it ignores the extras.
     saveFamily(nextFamily).catch(() => undefined);
-    alert("Family details saved.");
+    alert("Settings saved.");
   }
 
-  function resetFamilyDetails() {
+  function resetSettings() {
     setFamilyName(defaultFamily.familyName);
     setSubdomain(defaultFamily.subdomain);
     setDescription(defaultFamily.description);
+    setLogo("");
+    setFavicon("");
+    setContactEmail("");
+    setContactPhone("");
+    setShowDob(true);
+    setShowAddress(true);
+    setShowContact(false);
     localStorage.removeItem("hamro_family_data");
-    alert("Family details reset to defaults.");
+    alert("Settings reset to defaults.");
   }
+
+  const visibilityToggles = [
+    { label: "Show date of birth", description: "Display each member's DOB on public profiles.", value: showDob, set: setShowDob },
+    { label: "Show address", description: "Display district, municipality and ward publicly.", value: showAddress, set: setShowAddress },
+    { label: "Show contact details", description: "Display mobile and email on public profiles.", value: showContact, set: setShowContact },
+  ];
 
   return (
     <>
       <PageTitle eyebrow="Configuration" title="Settings" />
-      <div className={`${cardClass} p-6`}>
+
+      <SettingsCard title="Archive Identity" description="The name, address and description of your family archive.">
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Family Name">
             <input value={familyName} onChange={(event) => setFamilyName(event.target.value)} className={inputClass} />
@@ -1691,33 +2675,74 @@ function SettingsPage() {
             <textarea value={description} onChange={(event) => setDescription(event.target.value)} className={inputClass} rows={4} />
           </Field>
         </div>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <button type="button" onClick={saveFamilyDetails} className="rounded-lg bg-[#4B7A27] px-5 py-3 text-sm font-semibold text-white">
-            Save Settings
-          </button>
-          <button type="button" onClick={resetFamilyDetails} className="rounded-lg border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-800">
-            Reset Defaults
-          </button>
+      </SettingsCard>
+
+      <SettingsCard title="Branding" description="Logo and favicon shown across the public archive.">
+        <div className="grid gap-6 sm:grid-cols-2">
+          <AssetUploader
+            label="Logo"
+            value={logo}
+            busy={uploadingLogo}
+            onUpload={(e) => handleAssetUpload(e, setLogo, setUploadingLogo)}
+            onClear={() => setLogo("")}
+            inputId="settings-logo-upload"
+          />
+          <AssetUploader
+            label="Favicon"
+            value={favicon}
+            busy={uploadingFavicon}
+            onUpload={(e) => handleAssetUpload(e, setFavicon, setUploadingFavicon)}
+            onClear={() => setFavicon("")}
+            inputId="settings-favicon-upload"
+          />
         </div>
+      </SettingsCard>
+
+      <HeroSlidesCard />
+
+      <SettingsCard title="Contact Information" description="Shown to visitors who want to reach the archive keepers.">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Contact Email">
+            <input type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Contact Phone">
+            <input value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} className={inputClass} />
+          </Field>
+        </div>
+      </SettingsCard>
+
+      <SettingsCard title="Public Visibility" description="Control which personal details appear on the public site.">
+        <div className="grid gap-3">
+          {visibilityToggles.map((toggle) => (
+            <label
+              key={toggle.label}
+              className="flex items-center justify-between gap-4 rounded-lg border border-stone-200 bg-[#fbf8f1] px-4 py-3"
+            >
+              <span>
+                <span className="block text-sm font-semibold text-stone-900">{toggle.label}</span>
+                <span className="block text-sm text-stone-500">{toggle.description}</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={toggle.value}
+                onChange={(event) => toggle.set(event.target.checked)}
+                className="h-5 w-5"
+              />
+            </label>
+          ))}
+        </div>
+      </SettingsCard>
+
+      <div className="mt-5 flex flex-wrap gap-3">
+        <button type="button" onClick={saveSettings} className="rounded-lg bg-[#4B7A27] px-5 py-3 text-sm font-semibold text-white">
+          Save Settings
+        </button>
+        <button type="button" onClick={resetSettings} className="rounded-lg border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-800">
+          Reset Defaults
+        </button>
       </div>
 
       <ChangePasswordCard />
-
-      <Link
-        to="/admin/users"
-        className={`${cardClass} mt-5 flex items-center justify-between p-6 transition hover:border-[#b9cda2]`}
-      >
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#cfddbc] bg-[#eef6e7] text-[#4B7A27]">
-            <ShieldCheck size={20} />
-          </span>
-          <div>
-            <p className="font-serif text-xl font-semibold text-stone-950">Users &amp; Access</p>
-            <p className="text-sm text-stone-500">Create editors and admins, set roles, and reset passwords.</p>
-          </div>
-        </div>
-        <ArrowRight size={18} className="text-stone-400" />
-      </Link>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import type { Person } from "../types/Person";
+import type { Person } from "../types/person";
 
 /**
  * Relationship Engine
@@ -124,19 +124,6 @@ export function getLineagePath(index: FamilyIndex, person: Person): Person[] {
     current = getFather(index, current);
   }
   return chainFromPerson.reverse();
-}
-
-/** The root founder reachable from this person (the ancestor with no father). */
-export function getFounder(index: FamilyIndex, person: Person): Person | undefined {
-  return getLineagePath(index, person)[0];
-}
-
-/**
- * Distance from the founder, derived by walking the father chain (does not rely
- * on a possibly-stale generationLevel). 0 = the founder themselves.
- */
-export function getDistanceFromFounder(index: FamilyIndex, person: Person): number {
-  return getLineagePath(index, person).length - 1;
 }
 
 /**

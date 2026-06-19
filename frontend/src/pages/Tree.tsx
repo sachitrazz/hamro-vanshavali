@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import ReactFlow, { Background, Controls, MiniMap, type Edge, type Node } from "reactflow";
+import ReactFlow, { Background, Controls, MiniMap, type Edge, type Node, type ReactFlowInstance } from "reactflow";
 import dagre from "dagre";
 import { Link } from "react-router-dom";
 import { GitBranch, RotateCcw, Search } from "lucide-react";
@@ -7,9 +7,11 @@ import Footer from "../components/Footer";
 import FamilyNode from "../components/FamilyNode";
 import "reactflow/dist/style.css";
 import Navbar from "../components/Navbar";
+import ViewSwitcher from "../components/ViewSwitcher";
 import { useMembers } from "../context/MembersContext";
 import { resolvePhotoUrl } from "../lib/api";
 import { buildFamilyIndex, getDescendantCount, getFounderRelationship } from "../lib/relationships";
+import { useLang } from "../context/LanguageContext";
 
 const dagreGraph = new dagre.graphlib.Graph();
 dagreGraph.setDefaultEdgeLabel(() => ({}));
@@ -48,6 +50,7 @@ const nodeTypes = { familyNode: FamilyNode };
 
 function Tree() {
   const { members } = useMembers();
+  const { t, memberName, memberProfession, district } = useLang();
   const [searchTerm, setSearchTerm] = useState("");
   const [generationFilter, setGenerationFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -124,10 +127,14 @@ function Tree() {
           data: {
             id: member.id,
             fullName: member.fullName,
+            nameNe: member.nameNe,
             profession: member.profession || "Unknown",
+            professionNe: member.professionNe,
             generationLevel: member.generationLevel,
             photo: member.photo,
             isDeceased: member.isDeceased,
+            gender: member.gender,
+            dob: member.dob,
           },
           position: { x: 0, y: 0 },
           style: selected
@@ -154,7 +161,7 @@ function Tree() {
     };
   }, [familyIndex, selectedMember]);
 
-  const onInit = useCallback((instance: any) => {
+  const onInit = useCallback((instance: ReactFlowInstance) => {
     instance.fitView({ padding: 0.12 });
   }, []);
 
@@ -174,13 +181,16 @@ function Tree() {
           <div className="bg-[linear-gradient(135deg,#fffaf0_0%,#edf6e7_48%,#e8f0fb_100%)] px-5 py-5 sm:px-7">
             <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">Family Tree</p>
-                <h1 className="mt-2 font-serif text-4xl font-semibold text-stone-950 sm:text-5xl">Tree Explorer</h1>
+                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">{t("Family Tree", "वंश वृक्ष")}</p>
+                <h1 className="mt-2 font-serif text-4xl font-semibold text-stone-950 sm:text-5xl">{t("Tree Explorer", "वृक्ष अन्वेषक")}</h1>
+                <div className="mt-4">
+                  <ViewSwitcher />
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center sm:min-w-[390px]">
-                <Metric label="Visible" value={filteredMembers.length} />
-                <Metric label="Links" value={edges.length} />
-                <Metric label="Max Gen" value={Math.max(...members.map((member) => member.generationLevel), 0)} />
+                <Metric label={t("Visible", "दृश्यमान")} value={filteredMembers.length} />
+                <Metric label={t("Links", "जडानहरू")} value={edges.length} />
+                <Metric label={t("Max Gen", "अधिकतम पुस्ता")} value={Math.max(...members.map((member) => member.generationLevel), 0)} />
               </div>
             </div>
           </div>
@@ -191,22 +201,22 @@ function Tree() {
               <input
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search person, father, place, profession..."
+                placeholder={t("Search person, father, place, profession...", "नाम, पिता, ठाउँ, पेशा खोज्नुहोस्...")}
                 className={`${fieldClass} pl-11`}
               />
             </label>
             <select value={generationFilter} onChange={(event) => setGenerationFilter(event.target.value)} className={fieldClass}>
-              <option value="">All generations</option>
+              <option value="">{t("All generations", "सबै पुस्ता")}</option>
               {generations.map((generation) => (
                 <option key={generation} value={generation}>
-                  Gen {generation}
+                  {t("Gen", "पुस्ता")} {generation}
                 </option>
               ))}
             </select>
             <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className={fieldClass}>
-              <option value="">Any status</option>
-              <option value="Alive">Alive</option>
-              <option value="Deceased">Deceased</option>
+              <option value="">{t("Any status", "सबै अवस्था")}</option>
+              <option value="Alive">{t("Alive", "जीवित")}</option>
+              <option value="Deceased">{t("Deceased", "दिवंगत")}</option>
             </select>
             <button
               type="button"
@@ -216,7 +226,7 @@ function Tree() {
               }`}
             >
               <GitBranch size={17} />
-              Branches
+              {t("Branches", "शाखाहरू")}
             </button>
             <button
               type="button"
@@ -224,7 +234,7 @@ function Tree() {
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-800 transition hover:bg-stone-50"
             >
               <RotateCcw size={17} />
-              Reset
+              {t("Reset", "रिसेट")}
             </button>
           </div>
         </section>
@@ -253,49 +263,49 @@ function Tree() {
             ) : (
               <div className="flex h-full items-center justify-center p-8 text-center">
                 <div>
-                  <p className="font-serif text-2xl font-semibold">No tree nodes match</p>
-                  <p className="mt-2 text-sm text-stone-600">Reset the filters or search a broader family detail.</p>
+                  <p className="font-serif text-2xl font-semibold">{t("No tree nodes match", "कुनै नोड मेल खाएन")}</p>
+                  <p className="mt-2 text-sm text-stone-600">{t("Reset the filters or search a broader family detail.", "फिल्टर रिसेट गर्नुहोस् वा फराकिलो खोजी गर्नुहोस्।")}</p>
                 </div>
               </div>
             )}
           </div>
 
           <aside className="rounded-2xl border border-stone-200 bg-white p-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">Selected record</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#6e7f47]">{t("Selected record", "चयनित अभिलेख")}</p>
             {selectedMember ? (
               <div className="mt-4">
                 <div className="flex items-center gap-3">
                   <div className="h-16 w-16 overflow-hidden rounded-xl border border-stone-200 bg-[linear-gradient(135deg,#eaf4df,#f8efe1)]">
                     {selectedMember.photo ? (
-                      <img src={resolvePhotoUrl(selectedMember.photo)} alt={selectedMember.fullName} className="h-full w-full object-cover" />
+                      <img src={resolvePhotoUrl(selectedMember.photo)} alt={memberName(selectedMember)} className="h-full w-full object-cover" />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center font-serif text-2xl font-semibold text-[#4B7A27]">
-                        {selectedMember.fullName.charAt(0)}
+                        {memberName(selectedMember).charAt(0)}
                       </div>
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate font-serif text-2xl font-semibold">{selectedMember.fullName}</p>
-                    <p className="text-sm text-stone-500">Generation {selectedMember.generationLevel}</p>
+                    <p className="truncate font-serif text-2xl font-semibold">{memberName(selectedMember)}</p>
+                    <p className="text-sm text-stone-500">{t("Generation", "पुस्ता")} {selectedMember.generationLevel}</p>
                   </div>
                 </div>
                 <div className="mt-5 space-y-3 text-sm text-stone-700">
-                  <Info label="Lineage position" value={selectedInsights?.founderLabel ?? "—"} />
-                  <Info label="Profession" value={selectedMember.profession || "Not recorded"} />
-                  <Info label="Status" value={selectedMember.isDeceased ? "Deceased" : "Alive"} />
-                  <Info label="District" value={selectedMember.address?.district || "Not recorded"} />
-                  <Info label="Children" value={String(childCounts.get(selectedMember.id) ?? 0)} />
-                  <Info label="Descendants" value={String(selectedInsights?.descendants ?? 0)} />
+                  <Info label={t("Lineage position", "वंश स्थान")} value={selectedInsights?.founderLabel ?? "—"} />
+                  <Info label={t("Profession", "पेशा")} value={memberProfession(selectedMember) || t("Not recorded", "उल्लेख छैन")} />
+                  <Info label={t("Status", "अवस्था")} value={selectedMember.isDeceased ? t("Deceased", "दिवंगत") : t("Alive", "जीवित")} />
+                  <Info label={t("District", "जिल्ला")} value={district(selectedMember.address?.district) || t("Not recorded", "उल्लेख छैन")} />
+                  <Info label={t("Children", "सन्तान")} value={String(childCounts.get(selectedMember.id) ?? 0)} />
+                  <Info label={t("Descendants", "सन्तति")} value={String(selectedInsights?.descendants ?? 0)} />
                 </div>
                 <Link
                   to={`/member/${selectedMember.id}`}
                   className="mt-5 inline-flex w-full justify-center rounded-xl bg-[#4B7A27] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#3d651f]"
                 >
-                  Open Profile
+                  {t("Open Profile", "प्रोफाइल खोल्नुहोस्")}
                 </Link>
               </div>
             ) : (
-              <p className="mt-4 text-sm leading-6 text-stone-600">Click any node to inspect the member and open their profile. Filters above can narrow the tree before selection.</p>
+              <p className="mt-4 text-sm leading-6 text-stone-600">{t("Click any node to inspect the member and open their profile. Filters above can narrow the tree before selection.", "कुनै नोडमा क्लिक गरेर सदस्यको विवरण हेर्नुहोस् र प्रोफाइल खोल्नुहोस्। माथिका फिल्टरले वृक्ष साँघुरो पार्न मद्दत गर्छन्।")}</p>
             )}
           </aside>
         </section>

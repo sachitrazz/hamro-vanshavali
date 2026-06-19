@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@theme {
+  --font-serif: "Noto Serif", "Noto Serif Devanagari", Georgia, serif;
+}
+
 :root {
   --theme-green: #4BB72D;
   --theme-green-soft: rgba(75, 183, 45, 0.12);
@@ -43,4 +47,128 @@ body {
 
 select::-ms-expand {
   display: none;
+}
+
+/* ============================================================
+   Dark theme
+   ------------------------------------------------------------
+   The UI uses hardcoded Tailwind color utilities throughout, so
+   dark mode is implemented as a scoped override layer rather than
+   per-component `dark:` variants. Each rule remaps an existing
+   utility class to its dark equivalent when <html> has `.dark`.
+   Brand greens (bg-[#4B7A27], #3d651f) are intentionally left
+   untouched — they read well on dark surfaces.
+   ============================================================ */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background: #15120e;
+  color: #e7e2da;
+}
+
+/* --- Surfaces --- */
+html.dark .bg-white { background-color: #1d1a16; }
+html.dark .bg-\[\#f7f4ef\] { background-color: #15120e; }
+html.dark .bg-\[\#fbf8f1\] { background-color: #262119; }
+html.dark .bg-\[\#fffdf8\] { background-color: #262119; }
+html.dark .bg-\[\#f6f1e8\] { background-color: #262119; }
+html.dark .bg-stone-50 { background-color: #221e18; }
+html.dark .bg-stone-100 { background-color: #2a251e; }
+html.dark .bg-stone-200 { background-color: #332e26; }
+html.dark .bg-stone-300 { background-color: #3d372e; }
+html.dark .bg-stone-800 { background-color: #3d372e; }
+html.dark .bg-stone-950 { background-color: #322c23; }
+
+/* Soft green chips */
+html.dark .bg-\[\#eef6e7\] { background-color: #1c2815; }
+html.dark .bg-\[\#edf6e7\] { background-color: #1c2815; }
+html.dark .bg-\[\#f1f8ea\] { background-color: #1f2c17; }
+
+/* Translucent white surfaces */
+html.dark .bg-white\/95 { background-color: rgba(29, 26, 22, 0.95); }
+html.dark .bg-white\/90 { background-color: rgba(29, 26, 22, 0.9); }
+html.dark .bg-white\/80 { background-color: rgba(29, 26, 22, 0.82); }
+html.dark .bg-white\/70 { background-color: rgba(29, 26, 22, 0.72); }
+
+/* --- Text --- */
+html.dark .text-stone-950 { color: #f4f1ec; }
+html.dark .text-stone-900 { color: #ece8e1; }
+html.dark .text-stone-800 { color: #e0dbd2; }
+html.dark .text-stone-700 { color: #cec7bb; }
+html.dark .text-stone-600 { color: #b6aea1; }
+html.dark .text-stone-500 { color: #9b9388; }
+html.dark .text-stone-400 { color: #7f786e; }
+html.dark .text-stone-300 { color: #6a645b; }
+html.dark .text-slate-900 { color: #f4f1ec; }
+html.dark .text-slate-600 { color: #b6aea1; }
+
+/* Brand text, lightened for contrast on dark */
+html.dark .text-\[\#6e7f47\] { color: #a7bd73; }
+html.dark .text-\[\#35571e\] { color: #93ba60; }
+html.dark .text-\[\#4B7A27\] { color: #84ad52; }
+html.dark .text-\[\#5d7550\] { color: #9bb083; }
+html.dark .text-\[\#9a7b3f\] { color: #cda766; }
+html.dark .text-\[\#b0a78f\] { color: #8c8472; }
+
+/* --- Borders --- */
+html.dark .border-stone-200 { border-color: #322c24; }
+html.dark .border-stone-300 { border-color: #3d362d; }
+html.dark .border-white { border-color: rgba(255, 255, 255, 0.06); }
+html.dark .border-white\/70 { border-color: rgba(255, 255, 255, 0.08); }
+html.dark .border-\[\#cfddbc\] { border-color: #3a4a2c; }
+html.dark .border-\[\#b9cda2\] { border-color: #44582f; }
+
+/* Focus ring */
+html.dark .ring-\[\#dcebcf\] { --tw-ring-color: rgba(75, 122, 39, 0.4); }
+
+/* --- Gradients --- */
+html.dark .bg-\[linear-gradient\(135deg\,\#eaf4df\,\#f8efe1\)\] {
+  background-image: linear-gradient(135deg, #23301a, #2c2519);
+}
+html.dark .bg-\[linear-gradient\(135deg\,\#fffaf0_0\%\,\#edf6e7_48\%\,\#e8f0fb_100\%\)\] {
+  background-image: linear-gradient(135deg, #1c1812 0%, #1a2415 48%, #161d28 100%);
+}
+html.dark .bg-\[linear-gradient\(135deg\,\#fffaf0_0\%\,\#edf6e7_48\%\,\#e7eef8_100\%\)\] {
+  background-image: linear-gradient(135deg, #1c1812 0%, #1a2415 48%, #161d28 100%);
+}
+html.dark .bg-\[linear-gradient\(135deg\,\#eef3ea\,\#f7f4ef_50\%\,\#edf2f8\)\] {
+  background-image: linear-gradient(135deg, #181611, #141210 50%, #15181f);
+}
+html.dark .bg-\[linear-gradient\(90deg\,\#edf6e7\,\#fbf8f1\,\#edf2f8\)\] {
+  background-image: linear-gradient(90deg, #1c2815, #262119, #161d28);
+}
+html.dark .bg-\[linear-gradient\(180deg\,\#ffffff\,\#fbf8f1\)\] {
+  background-image: linear-gradient(180deg, #1d1a16, #262119);
+}
+
+/* --- Form controls --- */
+html.dark .select-arrow option {
+  color: #f4f1ec;
+  background: #1d1a16;
+}
+html.dark .select-arrow::after {
+  border-color: #9b9388;
+}
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #7f786e;
+}
+
+/* --- ReactFlow canvas chrome --- */
+html.dark .react-flow__controls-button {
+  background: #262119;
+  border-color: #322c24;
+  color: #cec7bb;
+}
+html.dark .react-flow__controls-button:hover {
+  background: #332e26;
+}
+html.dark .react-flow__minimap {
+  background: #1d1a16;
+}
+html.dark .react-flow__attribution {
+  background: rgba(29, 26, 22, 0.7);
+  color: #7f786e;
 }

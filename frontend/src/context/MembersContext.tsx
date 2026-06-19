@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { people } from "../data/People";
 import { fetchMembers, saveMembers } from "../lib/api";
-import type { Person } from "../types/Person";
+import type { Person } from "../types/person";
 
 type MembersContextType = {
   members: Person[];
